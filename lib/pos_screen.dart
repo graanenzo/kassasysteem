@@ -1347,7 +1347,8 @@ class _PosScreenState extends State<PosScreen> {
           ),
           IconButton(
             tooltip: 'Hulp bij storingen',
-            onPressed: () => showHelpDialog(context),
+            onPressed: () =>
+                showHelpDialog(context, printerIp: settings.printerIp),
             icon: const Icon(Icons.help_outline),
           ),
           IconButton(

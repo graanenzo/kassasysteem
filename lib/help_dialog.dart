@@ -1,21 +1,23 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
+import 'escpos.dart' show openPrinterPage;
 
 /// Hulp bij storingen: product scant niet, scanner doet het niet,
 /// printer doet het niet. Bereikbaar via het vraagteken rechtsboven.
-Future<void> showHelpDialog(BuildContext context) {
+Future<void> showHelpDialog(BuildContext context, {String printerIp = ''}) {
   return showDialog<void>(
     context: context,
     builder: (ctx) => AlertDialog(
       scrollable: true,
       icon: const Icon(Icons.help_outline, size: 40),
       title: const Text('Hulp bij storingen'),
-      content: const SizedBox(
+      content: SizedBox(
         width: 620,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _HelpSection(
+            const _HelpSection(
               icon: Icons.qr_code_scanner,
               title: 'Product scant niet',
               intro: 'De scanner piept wel, maar het product komt niet op de '
@@ -34,7 +36,7 @@ Future<void> showHelpDialog(BuildContext context) {
                     'in de labelapp of het product daar een EAN of PLU heeft.',
               ],
             ),
-            _HelpSection(
+            const _HelpSection(
               icon: Icons.bluetooth_disabled,
               title: 'Scanner doet het niet',
               intro: 'Er gebeurt niets als je een barcode scant.',
@@ -56,6 +58,13 @@ Future<void> showHelpDialog(BuildContext context) {
               ],
             ),
             _HelpSection(
+              action: kIsWeb && printerIp.trim().isNotEmpty
+                  ? OutlinedButton.icon(
+                      onPressed: () => openPrinterPage(printerIp),
+                      icon: const Icon(Icons.open_in_new),
+                      label: Text('Printer openen (https://${printerIp.trim()})'),
+                    )
+                  : null,
               icon: Icons.print_disabled,
               title: 'Printer doet het niet',
               intro: 'Er komt geen bon uit de printer.',
@@ -65,10 +74,13 @@ Future<void> showHelpDialog(BuildContext context) {
                 'Ga naar Instellingen en tik op Testbon. Kijk welke melding '
                     'ernaast verschijnt.',
                 '"Load failed" of "Failed to fetch": de iPad vertrouwt de '
-                    'printer (nog) niet. Tik op Printer openen, dan Toon '
-                    'details → bezoek deze website → Bezoek website. Sluit '
-                    'daarna de kassa-app helemaal af, open hem opnieuw en '
-                    'probeer de testbon nog eens.',
+                    'printer (nog) niet. Tik hieronder op Printer openen. Die '
+                    'knop staat ook in de kassa onder het tandwiel '
+                    '(Instellingen), naast Testbon. Op de pagina die opent: '
+                    'Toon details → bezoek deze website → Bezoek website. '
+                    'Inloggen is hiervoor niet nodig. Sluit daarna de '
+                    'kassa-app helemaal af, open hem opnieuw en probeer de '
+                    'testbon nog eens.',
                 'Gaat de printerpagina niet open of duurt de testbon lang? '
                     'Controleer of de iPad op het wifi van de winkel zit (niet '
                     'op het gastnetwerk) en of de netwerkkabel van de printer '
@@ -78,12 +90,14 @@ Future<void> showHelpDialog(BuildContext context) {
                     'printer drukt dan een statusbon met het IP-adres.',
                 'Werkt het in Safari wel maar in de app op het beginscherm '
                     'niet? Gebruik dan Printer openen zoals hierboven.',
-                'Printerpagina: log in met gebruiker epson. Het wachtwoord '
-                    'staat niet in de app; vraag het aan de beheerder.',
+                'Instellingen van de printer wijzigen? Open de printerpagina '
+                    'en log in met gebruikersnaam epson. Het wachtwoord staat '
+                    'op de sticker aan de onderkant van de printer, bij het '
+                    'slotje.',
               ],
             ),
-            SizedBox(height: 8),
-            Text(
+            const SizedBox(height: 8),
+            const Text(
               'Lukt het nog steeds niet? Gebruik de kassa voorlopig in Safari '
               'of op de laptop en meld het probleem.',
               style: TextStyle(fontStyle: FontStyle.italic),
@@ -106,8 +120,10 @@ class _HelpSection extends StatelessWidget {
   final String title;
   final String intro;
   final List<String> steps;
+  final Widget? action;
 
   const _HelpSection({
+    this.action,
     required this.icon,
     required this.title,
     required this.intro,
@@ -140,6 +156,11 @@ class _HelpSection extends StatelessWidget {
                   Expanded(child: Text(steps[i])),
                 ],
               ),
+            ),
+          if (action != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: action!,
             ),
         ],
       ),
