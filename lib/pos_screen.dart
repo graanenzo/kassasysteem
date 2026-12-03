@@ -372,13 +372,13 @@ class _PosScreenState extends State<PosScreen> {
 
   /// Adds a product that is not in the PLU list. With "save" checked it is
   /// remembered (with its barcode, if given) for next time.
-  Future<void> _addOwnProduct({String? ean}) async {
+  Future<void> _addOwnProduct({String? ean, bool newProduct = false}) async {
     _clearError();
     final name = TextEditingController();
     final price = TextEditingController();
     final code = TextEditingController(
         text: (ean != null && RegExp(r'^\d+$').hasMatch(ean)) ? ean : '');
-    var save = code.text.isNotEmpty;
+    var save = newProduct || code.text.isNotEmpty;
     // Which on-screen keys are shown: 'name' (letters), 'price' (numbers)
     // or 'none'.
     var pad = 'price';
@@ -396,7 +396,7 @@ class _PosScreenState extends State<PosScreen> {
             );
         return AlertDialog(
           scrollable: true,
-          title: const Text('Eigen product'),
+          title: Text(newProduct ? 'Nieuw product' : 'Eigen product'),
           content: SizedBox(
             width: pad == 'name' ? 640 : 400,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -442,6 +442,7 @@ class _PosScreenState extends State<PosScreen> {
               if (pad == 'name')
                 OnScreenKeyboard(
                   controller: name,
+                  autoCapitalize: true,
                   onChanged: () => setD(() {}),
                   onEnter: () => setD(() => pad = 'price'),
                   onClose: () => setD(() => pad = 'none'),
@@ -495,6 +496,17 @@ class _PosScreenState extends State<PosScreen> {
       final saved = await store.addToDatabase(result,
           till: kIsWeb ? 'iPad (web)' : 'laptop');
       if (mounted) setState(() {});
+      if (newProduct) {
+        // Vanaf het beginscherm: alleen bewaren, niet op de bon zetten.
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text('Toegevoegd: ${saved.displayName} '
+                '(PLU ${saved.plu}, ${euro(saved.priceCents)})'),
+          ));
+        }
+        inputFocus.requestFocus();
+        return;
+      }
       await _addProduct(saved);
     } else {
       await _addProduct(result);
@@ -774,6 +786,7 @@ class _PosScreenState extends State<PosScreen> {
               const SizedBox(height: 8),
               if (keys != null)
                 OnScreenKeyboard(
+                  autoCapitalize: true,
                   controller: keys!,
                   onChanged: () => setD(() {}),
                   onEnter: () => setD(() => keys = keys == name
@@ -1608,6 +1621,16 @@ class _PosScreenState extends State<PosScreen> {
             Image.asset('assets/logo.png', width: 280),
             const SizedBox(height: 24),
             Text('Scan een product', style: theme.textTheme.headlineSmall),
+            const SizedBox(height: 20),
+            SizedBox(
+              height: 56,
+              child: FilledButton.tonalIcon(
+                onPressed: () => _addOwnProduct(newProduct: true),
+                icon: const Icon(Icons.add_box_outlined),
+                label: const Text('Nieuw product toevoegen',
+                    style: TextStyle(fontSize: 18)),
+              ),
+            ),
           ]),
         ),
       );

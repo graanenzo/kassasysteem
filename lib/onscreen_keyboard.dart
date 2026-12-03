@@ -4,11 +4,14 @@ library;
 
 import 'package:flutter/material.dart';
 
-class OnScreenKeyboard extends StatelessWidget {
+class OnScreenKeyboard extends StatefulWidget {
   final TextEditingController controller;
   final VoidCallback onChanged;
   final VoidCallback onEnter;
   final VoidCallback onClose;
+
+  /// Start met een hoofdletter (bijv. bij een productnaam).
+  final bool autoCapitalize;
 
   const OnScreenKeyboard({
     super.key,
@@ -16,14 +19,81 @@ class OnScreenKeyboard extends StatelessWidget {
     required this.onChanged,
     required this.onEnter,
     required this.onClose,
+    this.autoCapitalize = false,
   });
+
+  @override
+  State<OnScreenKeyboard> createState() => _OnScreenKeyboardState();
+}
+
+class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
+  /// Volgende letter als hoofdletter.
+  late bool _shift =
+      widget.autoCapitalize && widget.controller.text.isEmpty;
+
+  /// Alle letters als hoofdletter (dubbel tikken op ⇧).
+  bool _caps = false;
+  DateTime _lastShiftTap = DateTime.fromMillisecondsSinceEpoch(0);
+
+  TextEditingController get controller => widget.controller;
 
   void _set(String text) {
     controller.value = TextEditingValue(
       text: text,
       selection: TextSelection.collapsed(offset: text.length),
     );
-    onChanged();
+    if (widget.autoCapitalize && text.isEmpty) _shift = true;
+    widget.onChanged();
+    setState(() {});
+  }
+
+  bool get _upper => _shift || _caps;
+
+  void _type(String k) {
+    final c = _upper ? k.toUpperCase() : k;
+    _shift = false;
+    _set(controller.text + c);
+  }
+
+  void _tapShift() {
+    final now = DateTime.now();
+    setState(() {
+      if (_caps) {
+        _caps = false;
+        _shift = false;
+      } else if (now.difference(_lastShiftTap) <
+          const Duration(milliseconds: 400)) {
+        _caps = true;
+        _shift = false;
+      } else {
+        _shift = !_shift;
+      }
+    });
+    _lastShiftTap = now;
+  }
+
+  Widget _shiftKey() {
+    return Expanded(
+      flex: 3,
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: SizedBox(
+          height: 52,
+          child: _upper
+              ? FilledButton(
+                  onPressed: _tapShift,
+                  style: FilledButton.styleFrom(padding: EdgeInsets.zero),
+                  child: Text(_caps ? '⇪' : '⇧',
+                      style: const TextStyle(fontSize: 24)),
+                )
+              : OutlinedButton(
+                  onPressed: _tapShift,
+                  style: OutlinedButton.styleFrom(padding: EdgeInsets.zero),
+                  child: const Text('⇧', style: TextStyle(fontSize: 24)),
+                ),
+        ),
+      ),
+    );
   }
 
   Widget _key(String label, VoidCallback onTap,
@@ -49,11 +119,16 @@ class OnScreenKeyboard extends StatelessWidget {
     );
   }
 
-  Widget _row(String keys, {int indent = 0, List<Widget> trailing = const []}) {
+  Widget _row(String keys,
+      {int indent = 0,
+      List<Widget> leading = const [],
+      List<Widget> trailing = const []}) {
     return Row(children: [
       if (indent > 0) Spacer(flex: indent),
+      ...leading,
       for (final k in keys.split(''))
-        _key(k.toUpperCase(), () => _set(controller.text + k)),
+        _key(_upper && RegExp('[a-z]').hasMatch(k) ? k.toUpperCase() : k,
+            () => _type(k)),
       ...trailing,
       if (indent > 0) Spacer(flex: indent),
     ]);
@@ -73,13 +148,13 @@ class OnScreenKeyboard extends StatelessWidget {
             _row('1234567890'),
             _row('qwertyuiop'),
             _row('asdfghjkl', indent: 1),
-            _row('zxcvbnm', indent: 0, trailing: [
+            _row('zxcvbnm', indent: 0, leading: [_shiftKey()], trailing: [
               _key('⌫', () {
                 if (t.isNotEmpty) _set(t.substring(0, t.length - 1));
               }, flex: 3, action: true),
             ]),
             Row(children: [
-              _key('Sluiten', onClose, flex: 4, action: true),
+              _key('Sluiten', widget.onClose, flex: 4, action: true),
               _key('Wissen', () => _set(''), flex: 3, action: true),
               _key('spatie', () => _set('$t '), flex: 8),
               Expanded(
@@ -89,7 +164,7 @@ class OnScreenKeyboard extends StatelessWidget {
                   child: SizedBox(
                     height: 52,
                     child: FilledButton(
-                      onPressed: onEnter,
+                      onPressed: widget.onEnter,
                       child: const Text('Enter',
                           style: TextStyle(fontSize: 18)),
                     ),
