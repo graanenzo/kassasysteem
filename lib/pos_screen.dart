@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 
 import 'barcode_listener.dart';
 import 'escpos.dart';
+import 'help_dialog.dart';
 import 'invoice_api.dart';
 import 'models.dart';
 import 'numpad.dart';
@@ -1343,6 +1344,11 @@ class _PosScreenState extends State<PosScreen> {
             onPressed: store.products.isEmpty ? null : _export,
             icon: const Icon(Icons.download),
             label: const Text('PLU exporteren'),
+          ),
+          IconButton(
+            tooltip: 'Hulp bij storingen',
+            onPressed: () => showHelpDialog(context),
+            icon: const Icon(Icons.help_outline),
           ),
           IconButton(
             tooltip: 'Instellingen',
