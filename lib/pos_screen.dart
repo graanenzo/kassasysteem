@@ -75,6 +75,7 @@ class _PosScreenState extends State<PosScreen> {
   String? _errorCode;
   String? _errorRaw;
   Timer? _errorTimer;
+  Timer? _soundTimer;
   Timer? _labelTimer;
   Timer? _dayTimer;
   int todayTotal = 0;
@@ -119,6 +120,13 @@ class _PosScreenState extends State<PosScreen> {
     );
     initSounds();
     _soundOk = soundsReady();
+    // Safari zet het geluid soms weer uit (bijv. na het vergrendelen van de
+    // iPad): dan de balk "Geluid staat nog uit" weer laten zien.
+    _soundTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (mounted && _soundOk != soundsReady()) {
+        setState(() => _soundOk = soundsReady());
+      }
+    });
     _load();
   }
 
@@ -193,6 +201,7 @@ class _PosScreenState extends State<PosScreen> {
   @override
   void dispose() {
     _errorTimer?.cancel();
+    _soundTimer?.cancel();
     _labelTimer?.cancel();
     _dayTimer?.cancel();
     scanner.dispose();
@@ -305,12 +314,11 @@ class _PosScreenState extends State<PosScreen> {
     playError();
     _unlockSound();
     _errorTimer?.cancel();
+    // De melding blijft staan tot je erop tikt of het volgende product scant,
+    // zodat hij niet gemist wordt.
     setState(() {
       _errorCode = code;
       _errorRaw = raw ?? code;
-    });
-    _errorTimer = Timer(const Duration(seconds: 6), () {
-      if (mounted) setState(() => _errorCode = null);
     });
     inputFocus.requestFocus();
   }
@@ -1136,6 +1144,21 @@ class _PosScreenState extends State<PosScreen> {
                             labelText: 'Betalen binnen (dagen)'))),
               ]),
               const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Barcodescanner',
+                    style: Theme.of(ctx).textTheme.titleSmall),
+              ),
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                  onPressed: () => _showScannerPairing(ctx),
+                  icon: const Icon(Icons.bluetooth_searching),
+                  label: const Text('Scanner koppelen'),
+                ),
+              ),
+              const SizedBox(height: 16),
               Row(children: [
                 Expanded(
                   flex: 3,
@@ -1393,8 +1416,9 @@ class _PosScreenState extends State<PosScreen> {
                                             fontWeight: FontWeight.bold)),
                                     Text(
                                         'Code $_errorCode staat niet in de '
-                                        'PLU-lijst. Scan opnieuw of zoek het '
-                                        'product op.',
+                                        'PLU-lijst. Scan opnieuw, zoek het '
+                                        'product op of voeg het toe. '
+                                        'Tik hier om te sluiten.',
                                         style: const TextStyle(
                                             color: Colors.white,
                                             fontSize: 16)),
@@ -1403,13 +1427,19 @@ class _PosScreenState extends State<PosScreen> {
                               ),
                               if (RegExp(r'^\d+$')
                                   .hasMatch(_errorRaw ?? ''))
-                                FilledButton(
+                                FilledButton.icon(
                                   style: FilledButton.styleFrom(
                                       backgroundColor: Colors.white,
-                                      foregroundColor: Colors.red.shade700),
+                                      foregroundColor: Colors.red.shade700,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 20, vertical: 16),
+                                      textStyle: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold)),
                                   onPressed: () =>
                                       _addOwnProduct(ean: _errorRaw),
-                                  child: const Text('Toevoegen'),
+                                  icon: const Icon(Icons.add),
+                                  label: const Text('Product toevoegen'),
                                 ),
                             ]),
                           ),
@@ -1426,6 +1456,52 @@ class _PosScreenState extends State<PosScreen> {
             ]),
               ),
             ]),
+      ),
+    );
+  }
+
+  /// Koppelcode voor de scanner (Bluetooth HID) groot op het scherm.
+  Future<void> _showScannerPairing(BuildContext context) {
+    return showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        icon: const Icon(Icons.bluetooth_searching, size: 40),
+        title: const Text('Scanner koppelen'),
+        content: SizedBox(
+          width: 520,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '1. Zet de scanner aan.\n'
+                '2. Scan de code hieronder: de scanner gaat in de stand '
+                'Bluetooth (HID).\n'
+                '3. Staat de scanner nog niet bij de apparaten? Koppel hem in '
+                'Instellingen → Bluetooth van de iPad (of Windows).\n'
+                '4. Sluit dit venster en scan een product om te testen.',
+              ),
+              const SizedBox(height: 16),
+              Container(
+                color: Colors.white,
+                padding:
+                    const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+                child: Image.asset(
+                  'assets/scanner_hid_bluetooth.png',
+                  height: 160,
+                  fit: BoxFit.contain,
+                  filterQuality: FilterQuality.none,
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Klaar')),
+        ],
       ),
     );
   }

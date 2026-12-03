@@ -29,6 +29,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/logo.png
+    - assets/scanner_hid_bluetooth.png
     - assets/background.jpg
     - assets/products_default.json
     - assets/sounds/
