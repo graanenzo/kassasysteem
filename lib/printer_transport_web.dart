@@ -1,4 +1,5 @@
 import 'package:http/http.dart' as http;
+import 'package:web/web.dart' as web;
 
 /// Browsers cannot open raw sockets, so the receipt goes through the
 /// printer's ePOS-Print web service. The ESC/POS bytes are passed along
@@ -29,4 +30,12 @@ Future<void> sendToNetworkPrinter(String ip, List<int> bytes) async {
   if (!res.body.contains('success="true"')) {
     throw Exception('printer meldt fout: ${res.body}');
   }
+}
+
+/// Opens the printer's own web page in the current window, so its
+/// self-signed certificate can be accepted. A home-screen web app on iPad
+/// keeps its own certificate decisions apart from Safari; accepting it
+/// here makes ePOS printing work inside the app.
+void openPrinterPage(String ip) {
+  web.window.location.assign('https://${ip.trim()}/');
 }

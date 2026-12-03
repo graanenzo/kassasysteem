@@ -13,7 +13,7 @@ import 'storage.dart';
 import 'receipt.dart' show formatDate, formatDateTime, lineDetail;
 import 'settings.dart';
 
-export 'printer_transport.dart' show sendToNetworkPrinter;
+export 'printer_transport.dart' show sendToNetworkPrinter, openPrinterPage;
 
 const _esc = 0x1B;
 const _gs = 0x1D;

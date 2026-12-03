@@ -10,3 +10,6 @@ Future<void> sendToNetworkPrinter(String ip, List<int> bytes) async {
     await socket.close();
   }
 }
+
+/// Only needed in the browser; raw TCP printing has no certificate.
+void openPrinterPage(String ip) {}

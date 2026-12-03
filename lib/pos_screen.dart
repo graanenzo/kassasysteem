@@ -1199,6 +1199,13 @@ class _PosScreenState extends State<PosScreen> {
                   },
                   child: const Text('Testbon'),
                 ),
+                if (kIsWeb) ...[
+                  const SizedBox(width: 8),
+                  TextButton(
+                    onPressed: () => openPrinterPage(ip.text),
+                    child: const Text('Printer openen'),
+                  ),
+                ],
                 const SizedBox(width: 12),
                 Expanded(child: Text(testStatus)),
               ]),
