@@ -147,7 +147,7 @@ class _PosScreenState extends State<PosScreen> {
     _syncLabels(quiet: true);
     // New packagings in the sticker app show up during the day as well.
     _labelTimer = Timer.periodic(
-        const Duration(minutes: 10), (_) => _syncLabels(quiet: true));
+        const Duration(minutes: 2), (_) => _syncLabels(quiet: true));
   }
 
   static bool _sameDay(DateTime a, DateTime b) =>
@@ -195,7 +195,7 @@ class _PosScreenState extends State<PosScreen> {
     final t = store.labelsFetchedAt;
     if (t == null) return 'Productlijst ophalen';
     String two(int n) => n.toString().padLeft(2, '0');
-    return 'Productlijst ophalen (gebeurt ook elke 10 minuten)\n'
+    return 'Productlijst ophalen (gebeurt ook elke 2 minuten)\n'
         'Laatst: ${two(t.day)}-${two(t.month)} ${two(t.hour)}:${two(t.minute)}';
   }
 
@@ -222,9 +222,9 @@ class _PosScreenState extends State<PosScreen> {
     final numeric = RegExp(r'^\d+$').hasMatch(clean);
     final r = numeric ? resolveScan(clean, store) : null;
     if (r == null) {
-      // An in-store sticker we don't know yet may be a packaging that was
-      // just added in the sticker app: fetch it and try once more.
-      if (numeric && clean.length == 13 && clean.startsWith('2')) {
+      // Onbekende barcode: misschien net toegevoegd in het dashboard of de
+      // sticker-app. Haal de productlijst meteen op en probeer het nog eens.
+      if (numeric && clean.length >= 8 && clean.length <= 14) {
         _retryAfterLabelSync(clean);
         return;
       }
@@ -245,8 +245,11 @@ class _PosScreenState extends State<PosScreen> {
     }
     if (!mounted) return;
     setState(() {});
-    final r = resolveScan(code, store);
-    if (r == null) {
+    final plu = code.length <= 5 ? store.byPlu(int.parse(code)) : null;
+    final r = plu != null ? null : resolveScan(code, store);
+    if (plu != null) {
+      _addProduct(plu);
+    } else if (r == null) {
       _notFound(code, raw: code);
     } else {
       _addProduct(r.product,
@@ -272,7 +275,7 @@ class _PosScreenState extends State<PosScreen> {
       }
       _clearInput();
       if (p == null) {
-        _notFound(t);
+        _retryAfterLabelSync(t);
       } else {
         _addProduct(p,
             embeddedPriceCents: r?.embeddedPriceCents,

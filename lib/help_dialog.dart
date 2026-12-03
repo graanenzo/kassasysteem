@@ -25,7 +25,8 @@ Future<void> showHelpDialog(BuildContext context, {String printerIp = ''}) {
               steps: [
                 'Tik rechtsboven op de twee pijltjes (Productlijst ophalen) en '
                     'scan opnieuw. Nieuwe producten uit de labelapp komen '
-                    'ook vanzelf binnen, elke 10 minuten.',
+                    'ook vanzelf binnen: meteen als je een onbekende barcode scant, '
+                    'en verder elke 2 minuten.',
                 'Zoek het product op naam of PLU in het zoekveld en tik het '
                     'aan.',
                 'Is de barcode beschadigd of gekreukt? Typ de cijfers onder '
