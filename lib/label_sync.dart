@@ -179,24 +179,32 @@ List<Product> applyLabelTruth(List<Product> imported, List<LabelItem> labels) {
 /// 23-11-2026 this is the till's product list; the PLU file is no longer
 /// imported.
 Future<List<Product>> fetchArticles() async {
-  final res = await http
-      .post(
-        Uri.parse('$_supabaseUrl/rest/v1/rpc/kassa_artikelen'),
-        headers: {
-          'apikey': _publishableKey,
-          'Authorization': 'Bearer $_publishableKey',
-          'Content-Type': 'application/json',
-        },
-        body: '{}',
-      )
-      .timeout(const Duration(seconds: 20));
-  if (res.statusCode != 200) {
-    throw Exception('database gaf status ${res.statusCode}');
+  // The API returns at most 1000 rows per request, so fetch in pages.
+  const page = 1000;
+  final all = <Product>[];
+  for (var offset = 0;; offset += page) {
+    final res = await http
+        .post(
+          Uri.parse('$_supabaseUrl/rest/v1/rpc/kassa_artikelen'
+              '?limit=$page&offset=$offset'),
+          headers: {
+            'apikey': _publishableKey,
+            'Authorization': 'Bearer $_publishableKey',
+            'Content-Type': 'application/json',
+          },
+          body: '{}',
+        )
+        .timeout(const Duration(seconds: 20));
+    if (res.statusCode != 200) {
+      throw Exception('database gaf status ${res.statusCode}');
+    }
+    final rows = jsonDecode(utf8.decode(res.bodyBytes)) as List;
+    for (final j in rows) {
+      all.add(articleFromJson(j as Map<String, dynamic>));
+    }
+    if (rows.length < page) break;
   }
-  return [
-    for (final j in jsonDecode(utf8.decode(res.bodyBytes)) as List)
-      articleFromJson(j as Map<String, dynamic>)
-  ];
+  return all;
 }
 
 Product articleFromJson(Map<String, dynamic> j) {
