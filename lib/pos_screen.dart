@@ -1619,7 +1619,50 @@ class _PosScreenState extends State<PosScreen> {
         borderRadius: BorderRadius.circular(16),
       ),
       clipBehavior: Clip.antiAlias,
-      child: _cartList(theme),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Expanded(child: _cartList(theme)),
+        _cartTotalBar(theme),
+      ]),
+    );
+  }
+
+  /// Aantal artikelen en het totaal groot onder de bon-regels.
+  Widget _cartTotalBar(ThemeData theme) {
+    final t = totals;
+    final count = cart.fold<int>(0, (n, l) => n + l.quantity);
+    final big = TextStyle(
+        fontSize: 40,
+        fontWeight: FontWeight.bold,
+        color: theme.colorScheme.onPrimaryContainer);
+    final small = TextStyle(
+        fontSize: 18, color: theme.colorScheme.onPrimaryContainer);
+    return Container(
+      color: theme.colorScheme.primaryContainer,
+      padding: const EdgeInsets.fromLTRB(24, 14, 24, 16),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (t.discount > 0) ...[
+          Row(children: [
+            Text('Subtotaal', style: small),
+            const Spacer(),
+            Text(euro(t.subtotal), style: small),
+          ]),
+          Row(children: [
+            Text('Personeelskorting ${t.discountPercent}%', style: small),
+            const Spacer(),
+            Text(euro(-t.discount), style: small),
+          ]),
+          const SizedBox(height: 6),
+        ],
+        Row(crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic, children: [
+          Text('$count ${count == 1 ? 'artikel' : 'artikelen'}',
+              style: big.copyWith(fontSize: 28, fontWeight: FontWeight.w600)),
+          const Spacer(),
+          Text('Totaal  ', style: big.copyWith(fontSize: 28,
+              fontWeight: FontWeight.w600)),
+          Text(euro(t.total), style: big),
+        ]),
+      ]),
     );
   }
 
@@ -1729,25 +1772,12 @@ class _PosScreenState extends State<PosScreen> {
         // buttons come back once a product is picked.
         if (!searching) ...[
         const Divider(),
-        if (shown.discount > 0) ...[
+        if (paid != null)
           Row(children: [
-            const Text('Subtotaal'),
+            Text('Betaald', style: theme.textTheme.headlineSmall),
             const Spacer(),
-            Text(euro(shown.subtotal)),
+            Text(euro(shown.total), style: theme.textTheme.headlineMedium),
           ]),
-          Row(children: [
-            Text('Personeelskorting ${shown.discountPercent}%'),
-            const Spacer(),
-            Text(euro(-shown.discount)),
-          ]),
-          const SizedBox(height: 4),
-        ],
-        Row(children: [
-          Text(paid != null ? 'Betaald' : 'Totaal',
-              style: theme.textTheme.headlineSmall),
-          const Spacer(),
-          Text(euro(shown.total), style: theme.textTheme.headlineMedium),
-        ]),
         const SizedBox(height: 16),
         SizedBox(
           height: 64,
