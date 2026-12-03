@@ -199,14 +199,16 @@ class ProductStore {
   /// Saves a product added at the till in Supabase, so it is known on all
   /// tills at once. Offline it is kept here and sent at the next sync.
   /// Returns the product as it is now in the list.
-  Future<Product> addToDatabase(Product p, {required String till}) async {
+  Future<Product> addToDatabase(Product p,
+      {required String till, bool odin = false}) async {
     try {
       final plu = await addArticle(
           name: p.displayName,
           priceCents: p.priceCents,
           ean: p.ean,
           vatPercent: p.vatPercent,
-          till: till);
+          till: till,
+          odin: odin);
       final saved = Product(
           plu: plu,
           name: p.name,

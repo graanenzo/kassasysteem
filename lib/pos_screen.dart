@@ -382,6 +382,7 @@ class _PosScreenState extends State<PosScreen> {
     final code = TextEditingController(
         text: (ean != null && RegExp(r'^\d+$').hasMatch(ean)) ? ean : '');
     var save = newProduct || code.text.isNotEmpty;
+    var odin = false;
     // Which on-screen keys are shown: 'name' (letters), 'price' (numbers)
     // or 'none'.
     var pad = 'price';
@@ -476,6 +477,15 @@ class _PosScreenState extends State<PosScreen> {
                 subtitle: const Text(
                     'Dan wordt hij de volgende keer herkend bij scannen'),
               ),
+              if (save)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: odin,
+                  onChanged: (v) => setD(() => odin = v ?? false),
+                  title: const Text('Odin-product'),
+                  subtitle: const Text(
+                      'Komt in de lijst Odin-artikelen in het dashboard en de voorraad wordt bijgehouden'),
+                ),
             ]),
           ),
           actions: [
@@ -497,7 +507,7 @@ class _PosScreenState extends State<PosScreen> {
     if (save) {
       // Meteen in de database, zodat hij op alle kassa's bekend is.
       final saved = await store.addToDatabase(result,
-          till: kIsWeb ? 'iPad (web)' : 'laptop');
+          till: kIsWeb ? 'iPad (web)' : 'laptop', odin: odin);
       if (mounted) setState(() {});
       if (newProduct) {
         // Vanaf het beginscherm: alleen bewaren, niet op de bon zetten.

@@ -233,6 +233,7 @@ Future<int> addArticle({
   required String ean,
   required int vatPercent,
   required String till,
+  bool odin = false,
 }) async {
   final res = await http
       .post(
@@ -249,6 +250,7 @@ Future<int> addArticle({
             'ean': ean,
             'btw': vatPercent,
             'kassa': till,
+            if (odin) 'odin': true,
           }
         }),
       )
