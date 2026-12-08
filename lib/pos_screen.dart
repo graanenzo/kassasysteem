@@ -18,6 +18,7 @@ import 'plu_import.dart';
 import 'product_store.dart';
 import 'receipt.dart';
 import 'settings.dart';
+import 'shortcuts.dart';
 import 'sales_sync.dart';
 import 'sounds.dart';
 import 'storage.dart';
@@ -75,6 +76,7 @@ class _PosScreenState extends State<PosScreen> {
   late final BarcodeListener scanner;
 
   List<Product> results = [];
+  List<Shortcut> _shortcuts = [];
   bool _showKeyboard = false;
   bool _soundOk = true;
   String? _errorCode;
@@ -141,6 +143,7 @@ class _PosScreenState extends State<PosScreen> {
 
   Future<void> _load() async {
     await store.load();
+    _shortcuts = await loadShortcuts();
     settings = await Settings.load();
     todayTotal = await SalesLog.todayTotal();
     _totalDay = DateTime.now();
@@ -367,6 +370,7 @@ class _PosScreenState extends State<PosScreen> {
         _showLastSale = false; // the next customer starts
         final i = cart.indexWhere((l) =>
             l.product.plu == p.plu &&
+            l.product.name == p.name &&
             l.grams == null &&
             l.unitPriceCents == price);
         if (i >= 0) {
@@ -616,6 +620,185 @@ class _PosScreenState extends State<PosScreen> {
     );
     if (!mounted) return;
     if (cents != null) setState(() => _voucher = cents);
+    inputFocus.requestFocus();
+  }
+
+  // --------------------------------------------------------------- shortcuts
+
+  /// Two buttons under the cart: sourdough bread and the pastry menu.
+  Widget _shortcutBar() {
+    Widget button(String label, VoidCallback onPressed) => Expanded(
+          child: SizedBox(
+            height: 64,
+            child: FilledButton(
+              onPressed: onPressed,
+              child: Text(label,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontSize: 20)),
+            ),
+          ),
+        );
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Row(children: [
+        button('${sourdough.name}  ${euro(sourdough.priceCents)}',
+            () => _addProduct(sourdough.product)),
+        const SizedBox(width: 12),
+        button('Gebak', _pastryMenu),
+      ]),
+    );
+  }
+
+  /// Choose a pastry. Tap adds it to the cart, long press removes it from
+  /// the menu.
+  Future<void> _pastryMenu() async {
+    // Returns the chosen pastry, or an action.
+    Shortcut? toRemove;
+    var addNew = false;
+    final chosen = await showDialog<Shortcut>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: const Text('Gebak'),
+        content: SizedBox(
+          width: 520,
+          child: Wrap(spacing: 10, runSpacing: 10, children: [
+            for (final s in _shortcuts)
+              SizedBox(
+                width: 250,
+                height: 76,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx, s),
+                  onLongPress: () {
+                    toRemove = s;
+                    Navigator.pop(ctx);
+                  },
+                  child: Text('${s.name}\n${euro(s.priceCents)}',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 18)),
+                ),
+              ),
+          ]),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () {
+              addNew = true;
+              Navigator.pop(ctx);
+            },
+            icon: const Icon(Icons.add),
+            label: const Text('Gebak toevoegen'),
+          ),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Sluiten')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (chosen != null) {
+      await _addProduct(chosen.product);
+    } else if (toRemove != null) {
+      await _removeShortcut(toRemove!);
+    } else if (addNew) {
+      await _newShortcut();
+    } else {
+      inputFocus.requestFocus();
+    }
+  }
+
+  Future<void> _newShortcut() async {
+    final name = TextEditingController();
+    final price = TextEditingController();
+    var onPrice = false;
+    final result = await showDialog<Shortcut>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final cents = parseEuro(price.text);
+        final valid = name.text.trim().isNotEmpty && cents != null && cents > 0;
+        void submit() {
+          if (valid) Navigator.pop(ctx, Shortcut(name.text.trim(), cents!));
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Nieuw gebak'),
+          content: SizedBox(
+            width: onPrice ? 400 : 640,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: name,
+                autofocus: true,
+                keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
+                onTap: () => setD(() => onPrice = false),
+                onChanged: (_) => setD(() {}),
+                decoration: const InputDecoration(labelText: 'Naam'),
+              ),
+              TextField(
+                controller: price,
+                keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
+                onTap: () => setD(() => onPrice = true),
+                onChanged: (_) => setD(() {}),
+                decoration: const InputDecoration(
+                    labelText: 'Prijs', prefixText: '€ '),
+              ),
+              const SizedBox(height: 8),
+              if (onPrice)
+                NumPad(
+                  controller: price,
+                  decimal: true,
+                  onChanged: () => setD(() {}),
+                )
+              else
+                OnScreenKeyboard(
+                  controller: name,
+                  autoCapitalize: true,
+                  onChanged: () => setD(() {}),
+                  onEnter: () => setD(() => onPrice = true),
+                  onClose: () => setD(() => onPrice = true),
+                ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Annuleren')),
+            FilledButton(
+                onPressed: valid ? submit : null,
+                child: const Text('Bewaren')),
+          ],
+        );
+      }),
+    );
+    if (result != null && mounted) {
+      setState(() => _shortcuts = [..._shortcuts, result]);
+      await saveShortcuts(_shortcuts);
+    }
+    inputFocus.requestFocus();
+  }
+
+  Future<void> _removeShortcut(Shortcut s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('"${s.name}" uit het menu verwijderen?'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Annuleren')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Verwijderen')),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      setState(() => _shortcuts = [
+            for (final x in _shortcuts)
+              if (x != s) x
+          ]);
+      await saveShortcuts(_shortcuts);
+    }
     inputFocus.requestFocus();
   }
 
@@ -1493,7 +1676,12 @@ class _PosScreenState extends State<PosScreen> {
                     child: Image.asset('assets/background.jpg',
                         fit: BoxFit.cover),
                   ),
-                  Positioned.fill(child: _cartView(theme)),
+                  Positioned.fill(
+                    child: Column(children: [
+                      Expanded(child: _cartView(theme)),
+                      _shortcutBar(),
+                    ]),
+                  ),
                   if (_errorCode != null)
                     Positioned(
                       left: 16,
@@ -1672,7 +1860,9 @@ class _PosScreenState extends State<PosScreen> {
                 final l = last.lines[i];
                 return ListTile(
                   title: Text(l.product.displayName),
-                  subtitle: Text('PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
+                  subtitle: Text(l.product.plu == 0
+              ? lineDetail(l)
+              : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text('${l.quantity}×'),
                     SizedBox(
@@ -1793,7 +1983,9 @@ class _PosScreenState extends State<PosScreen> {
         final l = cart[i];
         return ListTile(
           title: Text(l.product.displayName),
-          subtitle: Text('PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
+          subtitle: Text(l.product.plu == 0
+              ? lineDetail(l)
+              : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
               icon: const Icon(Icons.remove),
