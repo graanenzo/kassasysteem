@@ -817,11 +817,11 @@ class _PosScreenState extends State<PosScreen> {
       if (cents != null && cents > 100000) {
         _message('Maximaal ${euro(100000)} per cadeaubon', error: true);
       } else if (cents != null && cents > 0) {
-        final holder = await _askHolder(cents);
+        final issuedBy = await _askIssuedBy(cents);
         if (!mounted) return;
-        if (holder != null) {
+        if (issuedBy != null) {
           await _addProduct(
-              giftVoucherProduct(cents, code: code, holder: holder));
+              giftVoucherProduct(cents, code: code, issuedBy: issuedBy));
         }
       }
     } else {
@@ -833,15 +833,15 @@ class _PosScreenState extends State<PosScreen> {
     inputFocus.requestFocus();
   }
 
-  /// Name to note with a new voucher. Empty is allowed, null cancels.
-  Future<String?> _askHolder(int cents) {
+  /// Who issues a new voucher. Empty is allowed, null cancels.
+  Future<String?> _askIssuedBy(int cents) {
     final c = TextEditingController();
     return showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         scrollable: true,
-        title: Text('Naam bij de cadeaubon van ${euro(cents)}'),
+        title: Text('Cadeaubon van ${euro(cents)} uitgegeven door'),
         content: SizedBox(
           width: 640,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -849,7 +849,8 @@ class _PosScreenState extends State<PosScreen> {
               controller: c,
               autofocus: true,
               keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
-              decoration: const InputDecoration(labelText: 'Naam'),
+              decoration:
+                  const InputDecoration(labelText: 'Uitgegeven door'),
               onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
             ),
             const SizedBox(height: 8),
@@ -887,43 +888,111 @@ class _PosScreenState extends State<PosScreen> {
         .fold(0, (sum, v) => sum + v.balanceCents);
     await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cadeaubonnen'),
-        content: SizedBox(
-          width: 640,
-          height: 480,
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text('${list.length} uitgegeven · nog in te leveren: ${euro(open)}',
-                style: Theme.of(ctx).textTheme.titleMedium),
-            const SizedBox(height: 8),
-            Expanded(
-              child: list.isEmpty
-                  ? const Center(child: Text('Nog geen cadeaubonnen'))
-                  : ListView.separated(
-                      itemCount: list.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (_, i) {
-                        final v = list[i];
-                        return ListTile(
-                          title: Text(v.title),
-                          subtitle: Text(v.details(now)),
-                          trailing: Text(
-                              v.balanceCents <= 0
-                                  ? 'Op\nvan ${euro(v.amountCents)}'
-                                  : '${euro(v.balanceCents)}\nvan ${euro(v.amountCents)}',
-                              textAlign: TextAlign.right),
-                        );
-                      },
+      builder: (ctx) {
+        final theme = Theme.of(ctx);
+        DataColumn column(String label, {bool numeric = false}) => DataColumn(
+            numeric: numeric,
+            label: Text(label,
+                style: const TextStyle(fontWeight: FontWeight.bold)));
+        Widget badge(String status) {
+          final color = status == 'Actief'
+              ? Colors.green
+              : status == 'Deels gebruikt'
+                  ? Colors.orange
+                  : status == 'Verlopen'
+                      ? Colors.red
+                      : Colors.grey;
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+                color: color.shade100,
+                borderRadius: BorderRadius.circular(12)),
+            child: Text(status, style: TextStyle(color: color.shade900)),
+          );
+        }
+
+        return Dialog(
+          insetPadding: const EdgeInsets.all(24),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1100, maxHeight: 700),
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text('Cadeaubonnen', style: theme.textTheme.headlineSmall),
+                    const SizedBox(height: 4),
+                    Text(
+                        '${list.length} uitgegeven · nog in te leveren: '
+                        '${euro(open)}',
+                        style: theme.textTheme.titleMedium),
+                    const SizedBox(height: 12),
+                    Flexible(
+                      child: list.isEmpty
+                          ? const Padding(
+                              padding: EdgeInsets.all(32),
+                              child: Center(
+                                  child: Text('Nog geen cadeaubonnen')))
+                          : SingleChildScrollView(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                child: DataTable(
+                                  columnSpacing: 24,
+                                  headingRowColor: WidgetStatePropertyAll(
+                                      theme.colorScheme.primaryContainer),
+                                  columns: [
+                                    column('Nummer'),
+                                    column('Geactiveerd'),
+                                    column('Uitgegeven door'),
+                                    column('Geldig t/m'),
+                                    column('Laatst gebruikt'),
+                                    column('Bedrag', numeric: true),
+                                    column('Saldo', numeric: true),
+                                    column('Status'),
+                                  ],
+                                  rows: [
+                                    for (var i = 0; i < list.length; i++)
+                                      DataRow(
+                                        color: WidgetStatePropertyAll(i.isOdd
+                                            ? theme.colorScheme
+                                                .surfaceContainerHighest
+                                            : null),
+                                        cells: [
+                                          '..${list[i].number}',
+                                          shortDate(list[i].issued),
+                                          list[i].name.isEmpty
+                                              ? '–'
+                                              : list[i].name,
+                                          shortDate(list[i].validUntil),
+                                          list[i].lastUsed == null
+                                              ? '–'
+                                              : shortDate(list[i].lastUsed!),
+                                          euro(list[i].amountCents),
+                                          euro(list[i].balanceCents),
+                                        ]
+                                            .map((t) => DataCell(Text(t)))
+                                            .followedBy([
+                                          DataCell(badge(list[i].status(now)))
+                                        ]).toList(),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
                     ),
+                    const SizedBox(height: 12),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Sluiten')),
+                    ),
+                  ]),
             ),
-          ]),
-        ),
-        actions: [
-          FilledButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Sluiten')),
-        ],
-      ),
+          ),
+        );
+      },
     );
     inputFocus.requestFocus();
   }
@@ -2229,6 +2298,7 @@ class _PosScreenState extends State<PosScreen> {
                   subtitle: Text(l.product.plu == 0
               ? (isGiftVoucher(l.product) && l.product.ean.isNotEmpty
                   ? 'Pas ..${shortCode(l.product.ean)}'
+                      '${l.product.description.isEmpty ? '' : '  ·  uitgegeven door ${l.product.description}'}'
                   : lineDetail(l))
               : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -2354,6 +2424,7 @@ class _PosScreenState extends State<PosScreen> {
           subtitle: Text(l.product.plu == 0
               ? (isGiftVoucher(l.product) && l.product.ean.isNotEmpty
                   ? 'Pas ..${shortCode(l.product.ean)}'
+                      '${l.product.description.isEmpty ? '' : '  ·  uitgegeven door ${l.product.description}'}'
                   : lineDetail(l))
               : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
