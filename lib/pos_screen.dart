@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 
 import 'barcode_listener.dart';
 import 'escpos.dart';
+import 'held.dart';
 import 'help_dialog.dart';
 import 'invoice_api.dart';
 import 'models.dart';
@@ -77,6 +78,9 @@ class _PosScreenState extends State<PosScreen> {
 
   List<Product> results = [];
   List<Shortcut> _shortcuts = [];
+
+  /// Customers on hold, oldest first.
+  List<HeldSale> _held = [];
   bool _showKeyboard = false;
   bool _soundOk = true;
   String? _errorCode;
@@ -149,6 +153,7 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _load() async {
     await store.load();
     _shortcuts = await loadShortcuts();
+    _held = await loadHeld();
     settings = await Settings.load();
     todayTotal = await SalesLog.todayTotal();
     _totalDay = DateTime.now();
@@ -2057,6 +2062,83 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
+  /// Puts the current customer on hold, or brings a held customer back.
+  Future<void> _holdButton() async {
+    if (_held.isEmpty) {
+      await _switchCustomer(null);
+      return;
+    }
+    if (cart.isEmpty && _held.length == 1) {
+      await _switchCustomer(_held.first);
+      return;
+    }
+    String two(int n) => n.toString().padLeft(2, '0');
+    // -1: only put the current customer on hold.
+    final choice = await showDialog<int>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Klanten in de wacht'),
+        children: [
+          if (cart.isNotEmpty)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, -1),
+              child: const ListTile(
+                leading: Icon(Icons.pause_circle_outline),
+                title: Text('Deze klant ook in de wacht'),
+              ),
+            ),
+          for (var i = 0; i < _held.length; i++)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, i),
+              child: ListTile(
+                leading: const Icon(Icons.play_circle_outline),
+                title: Text('Klant van ${two(_held[i].time.hour)}:'
+                    '${two(_held[i].time.minute)}  ·  '
+                    '${euro(saleTotals(withDeposit(_held[i].lines), discountPercent: _held[i].staffDiscount ? staffDiscountPercent : 0).total)}'),
+                subtitle: Text(
+                    _held[i]
+                        .lines
+                        .map((l) => '${l.quantity}x ${l.product.displayName}')
+                        .join(', '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) {
+      inputFocus.requestFocus();
+      return;
+    }
+    await _switchCustomer(choice < 0 ? null : _held[choice]);
+  }
+
+  /// Sets the current cart aside (if any) and brings back [resume] (if any).
+  Future<void> _switchCustomer(HeldSale? resume) async {
+    setState(() {
+      final held = [
+        for (final h in _held)
+          if (h != resume) h,
+        if (cart.isNotEmpty)
+          HeldSale(
+              time: DateTime.now(),
+              lines: List<CartLine>.of(cart),
+              staffDiscount: _staffDiscount,
+              voucherCents: _voucher),
+      ];
+      _held = held;
+      cart
+        ..clear()
+        ..addAll(resume?.lines ?? const []);
+      _staffDiscount = resume?.staffDiscount ?? false;
+      _voucher = resume?.voucherCents ?? 0;
+      _showLastSale = false;
+    });
+    await saveHeld(_held);
+    inputFocus.requestFocus();
+  }
+
   /// "Cadeaubon": buy one or hand one in.
   Future<void> _voucherMenu() async {
     final choice = await showDialog<String>(
@@ -2193,15 +2275,17 @@ class _PosScreenState extends State<PosScreen> {
           Text('+ ${euro(paid.voucherCents)} met cadeaubon',
               textAlign: TextAlign.right),
         const SizedBox(height: 8),
-        if (_canReopen) ...[
-          OutlinedButton.icon(
-            onPressed: _reopenLastSale,
-            icon: const Icon(Icons.undo),
-            label: Text('Vorige klant heropenen '
-                '(${euro(_lastSale!.totals.total)})'),
-          ),
-          const SizedBox(height: 8),
-        ],
+        Row(children: [
+          _action(
+              Icons.pause_circle_outline,
+              _held.isEmpty ? 'In de wacht' : 'Wachtrij (${_held.length})',
+              (cart.isEmpty && _held.isEmpty) ? null : _holdButton,
+              active: _held.isNotEmpty),
+          const SizedBox(width: 8),
+          _action(Icons.undo, 'Vorige klant',
+              _canReopen ? _reopenLastSale : null),
+        ]),
+        const SizedBox(height: 8),
         Row(children: [
           _action(Icons.card_giftcard,
               _voucher > 0 ? 'Bon ${euro(_voucher)}' : 'Cadeaubon', _voucherMenu),
