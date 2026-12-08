@@ -118,11 +118,11 @@ class IssuedVoucher {
   bool expired(DateTime now) =>
       validUntil.isBefore(DateTime(now.year, now.month, now.day));
 
-  String get title =>
-      '${name.isEmpty ? 'Zonder naam' : name}  (..$number)';
+  String get title => 'Cadeaubon ..$number';
 
   String details(DateTime now) => [
         'Geactiveerd ${_date(issued)}',
+        if (name.isNotEmpty) 'uitgegeven door $name',
         expired(now)
             ? 'verlopen op ${_date(validUntil)}'
             : 'geldig t/m ${_date(validUntil)}',

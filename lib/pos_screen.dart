@@ -817,11 +817,11 @@ class _PosScreenState extends State<PosScreen> {
       if (cents != null && cents > 100000) {
         _message('Maximaal ${euro(100000)} per cadeaubon', error: true);
       } else if (cents != null && cents > 0) {
-        final holder = await _askHolder(cents);
+        final issuedBy = await _askIssuedBy(cents);
         if (!mounted) return;
-        if (holder != null) {
+        if (issuedBy != null) {
           await _addProduct(
-              giftVoucherProduct(cents, code: code, holder: holder));
+              giftVoucherProduct(cents, code: code, issuedBy: issuedBy));
         }
       }
     } else {
@@ -833,15 +833,15 @@ class _PosScreenState extends State<PosScreen> {
     inputFocus.requestFocus();
   }
 
-  /// Name to note with a new voucher. Empty is allowed, null cancels.
-  Future<String?> _askHolder(int cents) {
+  /// Who issues a new voucher. Empty is allowed, null cancels.
+  Future<String?> _askIssuedBy(int cents) {
     final c = TextEditingController();
     return showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => AlertDialog(
         scrollable: true,
-        title: Text('Naam bij de cadeaubon van ${euro(cents)}'),
+        title: Text('Cadeaubon van ${euro(cents)} uitgegeven door'),
         content: SizedBox(
           width: 640,
           child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -849,7 +849,8 @@ class _PosScreenState extends State<PosScreen> {
               controller: c,
               autofocus: true,
               keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
-              decoration: const InputDecoration(labelText: 'Naam'),
+              decoration:
+                  const InputDecoration(labelText: 'Uitgegeven door'),
               onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
             ),
             const SizedBox(height: 8),
@@ -2229,6 +2230,7 @@ class _PosScreenState extends State<PosScreen> {
                   subtitle: Text(l.product.plu == 0
               ? (isGiftVoucher(l.product) && l.product.ean.isNotEmpty
                   ? 'Pas ..${shortCode(l.product.ean)}'
+                      '${l.product.description.isEmpty ? '' : '  ·  uitgegeven door ${l.product.description}'}'
                   : lineDetail(l))
               : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -2354,6 +2356,7 @@ class _PosScreenState extends State<PosScreen> {
           subtitle: Text(l.product.plu == 0
               ? (isGiftVoucher(l.product) && l.product.ean.isNotEmpty
                   ? 'Pas ..${shortCode(l.product.ean)}'
+                      '${l.product.description.isEmpty ? '' : '  ·  uitgegeven door ${l.product.description}'}'
                   : lineDetail(l))
               : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [

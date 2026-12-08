@@ -58,8 +58,11 @@ class Product {
         depositCents: depositCents,
       );
 
-  String get displayName =>
-      description.isEmpty ? name : '$name $description';
+  /// For a sold gift voucher the description is the member of staff who
+  /// issued it; that is not shown to the customer.
+  String get displayName => description.isEmpty || isGiftVoucher(this)
+      ? name
+      : '$name $description';
 
   Map<String, dynamic> toJson() => {
         'plu': plu,
@@ -125,12 +128,12 @@ int? parseEuro(String s) {
 /// A gift voucher being sold. It can be spent on anything in the shop, so no
 /// VAT is due when it is sold; VAT follows when it is handed in.
 /// [code] is the barcode of the voucher card (kept in [Product.ean]).
-/// [holder] is the name noted when the card was sold.
-Product giftVoucherProduct(int cents, {String code = '', String holder = ''}) =>
+/// [issuedBy] is the member of staff who sold the card.
+Product giftVoucherProduct(int cents, {String code = '', String issuedBy = ''}) =>
     Product(
     plu: 0,
     ean: code,
-    description: holder,
+    description: issuedBy,
     name: 'Cadeaubon',
     unit: SaleUnit.piece,
     priceCents: cents,
