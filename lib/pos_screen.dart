@@ -257,6 +257,10 @@ class _PosScreenState extends State<PosScreen> {
     input.clear();
     setState(() => results = []);
     final clean = code.trim();
+    if (isKeyCode(clean)) {
+      _saveKey(clean);
+      return;
+    }
     if (isVoucherCode(clean)) {
       _handleVoucher(clean);
       return;
@@ -307,6 +311,11 @@ class _PosScreenState extends State<PosScreen> {
     final t = text.trim();
     if (t.isEmpty) return;
 
+    if (isKeyCode(t)) {
+      _clearInput();
+      _saveKey(t);
+      return;
+    }
     if (isVoucherCode(t)) {
       _clearInput();
       _handleVoucher(t);
@@ -668,9 +677,9 @@ class _PosScreenState extends State<PosScreen> {
     ));
   }
 
-  /// Runs a voucher request; asks to log in when needed. Returns null when
+  /// Runs a voucher request; asks for the key barcode when needed. Returns null when
   /// it failed (the cashier has then seen why).
-  Future<T?> _withVoucherLogin<T>(Future<T> Function() action) async {
+  Future<T?> _withVoucherKey<T>(Future<T> Function() action) async {
     // Reversals that are still waiting go first.
     await SalesSync.send();
     for (var attempt = 0; attempt < 2; attempt++) {
@@ -686,9 +695,9 @@ class _PosScreenState extends State<PosScreen> {
         final result = await action();
         navigator.pop();
         return result;
-      } on VoucherLoginNeeded {
+      } on VoucherKeyNeeded {
         navigator.pop();
-        if (!await _voucherLogin()) return null;
+        if (!await _askKey()) return null;
       } catch (e) {
         navigator.pop();
         playError();
@@ -699,92 +708,35 @@ class _PosScreenState extends State<PosScreen> {
     return null;
   }
 
-  /// Log in once on this device with a dashboard account.
-  Future<bool> _voucherLogin() async {
+  /// Asks to scan the key barcode, once per device.
+  Future<bool> _askKey() async {
     if (!mounted) return false;
-    final user = TextEditingController();
-    final password = TextEditingController();
-    var keys = user;
-    var busy = false;
-    String? error;
-    final ok = await showDialog<bool>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
-        Future<void> submit() async {
-          if (busy) return;
-          setD(() {
-            busy = true;
-            error = null;
-          });
-          try {
-            await VoucherApi.login(user.text, password.text);
-            if (ctx.mounted) Navigator.pop(ctx, true);
-          } catch (e) {
-            setD(() {
-              busy = false;
-              error = '$e';
-            });
-          }
-        }
+    final code = await _askVoucherCode('Scan eerst de sleutelbarcode',
+        label: 'Eenmalig op dit apparaat');
+    if (code == null || code.isEmpty || !mounted) return false;
+    return _saveKey(code);
+  }
 
-        return AlertDialog(
-          scrollable: true,
-          title: const Text('Inloggen voor cadeaubonnen'),
-          content: SizedBox(
-            width: 640,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              const Text('Eenmalig op dit apparaat, met je inlog van het '
-                  'dashboard.'),
-              TextField(
-                controller: user,
-                autofocus: true,
-                keyboardType: TextInputType.none,
-                onTap: () => setD(() => keys = user),
-                decoration: const InputDecoration(
-                    labelText: 'Inlognaam (of e-mailadres)'),
-              ),
-              TextField(
-                controller: password,
-                obscureText: true,
-                keyboardType: TextInputType.none,
-                onTap: () => setD(() => keys = password),
-                onSubmitted: (_) => submit(),
-                decoration: const InputDecoration(labelText: 'Wachtwoord'),
-              ),
-              if (error != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: 8),
-                  child: Text(error!,
-                      style: TextStyle(color: Colors.red.shade700)),
-                ),
-              const SizedBox(height: 8),
-              OnScreenKeyboard(
-                controller: keys,
-                onChanged: () => setD(() {}),
-                onEnter: () => keys == user
-                    ? setD(() => keys = password)
-                    : submit(),
-                onClose: () => setD(() {}),
-              ),
-            ]),
-          ),
-          actions: [
-            TextButton(
-                onPressed: busy ? null : () => Navigator.pop(ctx, false),
-                child: const Text('Annuleren')),
-            FilledButton(
-                onPressed: busy ? null : submit,
-                child: const Text('Inloggen')),
-          ],
-        );
-      }),
-    );
-    return ok == true;
+  Future<bool> _saveKey(String code) async {
+    if (!isKeyCode(code)) {
+      playError();
+      _message('Dit is niet de sleutelbarcode', error: true);
+      return false;
+    }
+    try {
+      await VoucherApi.saveKey(code);
+    } catch (e) {
+      playError();
+      _message('Cadeaubon: $e', error: true);
+      return false;
+    }
+    _message('Dit apparaat mag nu cadeaubonnen gebruiken');
+    return true;
   }
 
   /// Asks to scan a voucher card (or type its number).
-  Future<String?> _askVoucherCode(String title) {
+  Future<String?> _askVoucherCode(String title,
+      {String label = 'Scan de bon (of typ het nummer)'}) {
     final c = TextEditingController();
     return showDialog<String>(
       context: context,
@@ -796,8 +748,7 @@ class _PosScreenState extends State<PosScreen> {
             controller: c,
             autofocus: true,
             keyboardType: TextInputType.none, // scanner of cijfers hieronder
-            decoration: const InputDecoration(
-                labelText: 'Scan de bon (of typ het nummer)'),
+            decoration: InputDecoration(labelText: label),
             onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
           ),
           const SizedBox(height: 12),
@@ -834,7 +785,7 @@ class _PosScreenState extends State<PosScreen> {
       _message('Deze cadeaubon staat al op de bon');
       return;
     }
-    final status = await _withVoucherLogin(() => VoucherApi.status(code));
+    final status = await _withVoucherKey(() => VoucherApi.status(code));
     if (status == null || !mounted) {
       inputFocus.requestFocus();
       return;
@@ -1114,7 +1065,7 @@ class _PosScreenState extends State<PosScreen> {
     final bookedVouchers = bought.isNotEmpty || redeemed.isNotEmpty;
     if (bookedVouchers) {
       _booking = true;
-      final results = await _withVoucherLogin(() async {
+      final results = await _withVoucherKey(() async {
         try {
           return await VoucherApi.book(
               saleId: saleId, bought: bought, redeemed: redeemed);
