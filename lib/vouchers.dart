@@ -90,7 +90,8 @@ class VoucherResult {
   }
 }
 
-String _date(DateTime d) =>
+/// Date as dd-mm-yyyy.
+String shortDate(DateTime d) =>
     '${d.day.toString().padLeft(2, '0')}-'
     '${d.month.toString().padLeft(2, '0')}-${d.year}';
 
@@ -118,16 +119,12 @@ class IssuedVoucher {
   bool expired(DateTime now) =>
       validUntil.isBefore(DateTime(now.year, now.month, now.day));
 
-  String get title => 'Cadeaubon ..$number';
-
-  String details(DateTime now) => [
-        'Geactiveerd ${_date(issued)}',
-        if (name.isNotEmpty) 'uitgegeven door $name',
-        expired(now)
-            ? 'verlopen op ${_date(validUntil)}'
-            : 'geldig t/m ${_date(validUntil)}',
-        if (lastUsed != null) 'laatst gebruikt ${_date(lastUsed!)}',
-      ].join(' · ');
+  /// 'Verlopen', 'Op', 'Deels gebruikt' or 'Actief'.
+  String status(DateTime now) {
+    if (balanceCents <= 0) return 'Op';
+    if (expired(now)) return 'Verlopen';
+    return balanceCents < amountCents ? 'Deels gebruikt' : 'Actief';
+  }
 }
 
 /// A message for the cashier.

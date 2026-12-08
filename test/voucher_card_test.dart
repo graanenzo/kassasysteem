@@ -30,9 +30,10 @@ void main() {
       'geldig_tot': '2028-12-08',
       'laatst_gebruikt': null,
     });
-    expect(v.title, 'Cadeaubon ..0094');
-    expect(v.details(DateTime(2027, 1, 1)),
-        'Geactiveerd 08-12-2026 · geldig t/m 08-12-2028');
+    expect(v.number, '0094');
+    expect(shortDate(v.issued), '08-12-2026');
+    expect(v.status(DateTime(2027, 1, 1)), 'Deels gebruikt');
+    expect(v.status(DateTime(2029, 1, 1)), 'Verlopen');
     expect(v.expired(DateTime(2028, 12, 8, 17)), isFalse);
     expect(v.expired(DateTime(2028, 12, 9)), isTrue);
     // De medewerker staat niet op de kassabon van de klant.
