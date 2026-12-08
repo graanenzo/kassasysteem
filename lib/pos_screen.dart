@@ -1033,17 +1033,23 @@ class _PosScreenState extends State<PosScreen> {
           child: SizedBox(
             height: 64,
             child: FilledButton(
+              style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6)),
               onPressed: onPressed,
-              child: Text(label,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 20)),
+              // Past de tekst niet, dan wordt hij kleiner.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 18, height: 1.2)),
+              ),
             ),
           ),
         );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Row(children: [
-        button('${sourdough.name}  ${euro(sourdough.priceCents)}',
+        button('${sourdough.name}\n${euro(sourdough.priceCents)}',
             () => _addProduct(sourdough.product)),
         const SizedBox(width: 12),
         button('Gebak', _pastryMenu),
