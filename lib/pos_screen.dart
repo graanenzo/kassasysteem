@@ -893,7 +893,10 @@ class _PosScreenState extends State<PosScreen> {
         DataColumn column(String label, {bool numeric = false}) => DataColumn(
             numeric: numeric,
             label: Text(label,
-                style: const TextStyle(fontWeight: FontWeight.bold)));
+                style: const TextStyle(
+                    color: Colors.black,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold)));
         Widget badge(String status) {
           final color = status == 'Actief'
               ? Colors.green
@@ -939,8 +942,11 @@ class _PosScreenState extends State<PosScreen> {
                                 scrollDirection: Axis.horizontal,
                                 child: DataTable(
                                   columnSpacing: 24,
-                                  headingRowColor: WidgetStatePropertyAll(
-                                      theme.colorScheme.primaryContainer),
+                                  // Zwart op licht: goed leesbaar.
+                                  headingRowColor: const WidgetStatePropertyAll(
+                                      Color(0xFFE0E0E0)),
+                                  dataTextStyle: const TextStyle(
+                                      color: Colors.black, fontSize: 16),
                                   columns: [
                                     column('Nummer'),
                                     column('Geactiveerd'),
@@ -955,9 +961,8 @@ class _PosScreenState extends State<PosScreen> {
                                     for (var i = 0; i < list.length; i++)
                                       DataRow(
                                         color: WidgetStatePropertyAll(i.isOdd
-                                            ? theme.colorScheme
-                                                .surfaceContainerHighest
-                                            : null),
+                                            ? const Color(0xFFF5F5F5)
+                                            : Colors.white),
                                         cells: [
                                           '..${list[i].number}',
                                           shortDate(list[i].issued),
