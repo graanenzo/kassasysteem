@@ -99,7 +99,11 @@ class _PosScreenState extends State<PosScreen> {
 
   /// Value of the customer's gift voucher in cents; 0 without voucher.
   int _voucher = 0;
-  int get _voucherUsed => voucherUsed(_voucher, total);
+  /// A handed-in voucher cannot pay for a newly bought one.
+  int get _vouchersBought => cart
+      .where((l) => isGiftVoucher(l.product))
+      .fold(0, (sum, l) => sum + l.totalCents);
+  int get _voucherUsed => voucherUsed(_voucher, total - _vouchersBought);
 
   /// Last paid sale; can be reopened as long as no new customer has a
   /// product in the cart.
@@ -579,15 +583,15 @@ class _PosScreenState extends State<PosScreen> {
     return (grams != null && grams > 0) ? grams : null;
   }
 
-  /// Asks the value of the gift voucher. It is taken off the amount to pay.
-  Future<void> _askVoucher() async {
-    final c = TextEditingController(text: _voucher > 0 ? money(_voucher) : '');
-    // Returns cents; 0 removes the voucher, null cancels.
-    final cents = await showDialog<int>(
+  /// Asks an amount for a gift voucher. Returns cents; 0 removes the
+  /// handed-in voucher, null cancels.
+  Future<int?> _askAmount(String title, {int current = 0}) {
+    final c = TextEditingController(text: current > 0 ? money(current) : '');
+    return showDialog<int>(
       context: context,
       builder: (ctx) => AlertDialog(
         scrollable: true,
-        title: Text('Cadeaubon (totaal ${euro(total)})'),
+        title: Text(title),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(
             controller: c,
@@ -608,7 +612,7 @@ class _PosScreenState extends State<PosScreen> {
           ),
         ]),
         actions: [
-          if (_voucher > 0)
+          if (current > 0)
             TextButton(
                 onPressed: () => Navigator.pop(ctx, 0),
                 child: const Text('Bon weghalen')),
@@ -618,6 +622,23 @@ class _PosScreenState extends State<PosScreen> {
         ],
       ),
     );
+  }
+
+  /// "+": the customer buys a gift voucher; it goes on the receipt.
+  Future<void> _buyVoucher() async {
+    final cents = await _askAmount('Cadeaubon kopen');
+    if (!mounted) return;
+    if (cents != null && cents > 0) {
+      await _addProduct(giftVoucherProduct(cents));
+    } else {
+      inputFocus.requestFocus();
+    }
+  }
+
+  /// "-": the customer hands in a voucher; it is taken off the amount to pay.
+  Future<void> _redeemVoucher() async {
+    final cents = await _askAmount('Cadeaubon inleveren (totaal ${euro(total)})',
+        current: _voucher);
     if (!mounted) return;
     if (cents != null) setState(() => _voucher = cents);
     inputFocus.requestFocus();
@@ -911,6 +932,12 @@ class _PosScreenState extends State<PosScreen> {
   /// One "Factuur" button: choose between printing an invoice on the
   /// receipt printer and sending the sale to the invoice program.
   Future<void> _invoiceMenu() async {
+    if (_vouchersBought > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Een cadeaubon kan niet op een factuur. '
+              'Reken af met "Bon" of "Geen bon".')));
+      return;
+    }
     final choice = await showDialog<String>(
       context: context,
       builder: (ctx) => SimpleDialog(
@@ -2145,13 +2172,27 @@ class _PosScreenState extends State<PosScreen> {
                 label: Text('Personeelskorting $staffDiscountPercent%'),
               ),
         const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: cart.isEmpty ? null : _askVoucher,
-          icon: const Icon(Icons.card_giftcard),
-          label: Text(_voucher > 0
-              ? 'Cadeaubon ${euro(_voucher)} (wijzig)'
-              : 'Cadeaubon'),
-        ),
+        Row(children: [
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: _buyVoucher,
+              icon: const Icon(Icons.add),
+              label: const Text('Cadeaubon kopen', textAlign: TextAlign.center),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: OutlinedButton.icon(
+              onPressed: cart.isEmpty ? null : _redeemVoucher,
+              icon: const Icon(Icons.remove),
+              label: Text(
+                  _voucher > 0
+                      ? 'Ingeleverd ${euro(_voucher)}'
+                      : 'Cadeaubon inleveren',
+                  textAlign: TextAlign.center),
+            ),
+          ),
+        ]),
         const SizedBox(height: 8),
         OutlinedButton(
           onPressed: (cart.isEmpty && paid == null)

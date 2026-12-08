@@ -114,6 +114,18 @@ int? parseEuro(String s) {
   return (v * 100).round();
 }
 
+/// A gift voucher being sold. It can be spent on anything in the shop, so no
+/// VAT is due when it is sold; VAT follows when it is handed in.
+Product giftVoucherProduct(int cents) => Product(
+    plu: 0,
+    name: 'Cadeaubon',
+    unit: SaleUnit.piece,
+    priceCents: cents,
+    vatPercent: 0);
+
+bool isGiftVoucher(Product p) =>
+    p.plu == 0 && p.name == 'Cadeaubon' && p.vatPercent == 0;
+
 /// Totals of a sale, with an optional discount (percentage) on everything.
 class SaleTotals {
   /// Sum of all lines before discount, in cents.
@@ -146,7 +158,10 @@ class SaleTotals {
 /// so the VAT on the receipt is calculated over the discounted amounts.
 SaleTotals saleTotals(List<CartLine> lines, {int discountPercent = 0}) {
   final gross = <int, int>{};
+  // Sold gift vouchers get no discount.
+  var vouchers = 0;
   for (final l in lines) {
+    if (isGiftVoucher(l.product)) vouchers += l.totalCents;
     gross.update(l.product.vatPercent, (v) => v + l.totalCents,
         ifAbsent: () => l.totalCents);
   }
@@ -154,7 +169,8 @@ SaleTotals saleTotals(List<CartLine> lines, {int discountPercent = 0}) {
   var discount = 0;
   final byRate = <int, int>{};
   for (final e in gross.entries) {
-    final d = (e.value * discountPercent / 100).round();
+    final base = e.key == 0 ? e.value - vouchers : e.value;
+    final d = (base * discountPercent / 100).round();
     subtotal += e.value;
     discount += d;
     byRate[e.key] = e.value - d;
