@@ -817,7 +817,12 @@ class _PosScreenState extends State<PosScreen> {
       if (cents != null && cents > 100000) {
         _message('Maximaal ${euro(100000)} per cadeaubon', error: true);
       } else if (cents != null && cents > 0) {
-        await _addProduct(giftVoucherProduct(cents, code: code));
+        final holder = await _askHolder(cents);
+        if (!mounted) return;
+        if (holder != null) {
+          await _addProduct(
+              giftVoucherProduct(cents, code: code, holder: holder));
+        }
       }
     } else {
       setState(() =>
@@ -825,6 +830,101 @@ class _PosScreenState extends State<PosScreen> {
       _message('Cadeaubon ..${shortCode(code)}: saldo '
           '${euro(status.balanceCents)}');
     }
+    inputFocus.requestFocus();
+  }
+
+  /// Name to note with a new voucher. Empty is allowed, null cancels.
+  Future<String?> _askHolder(int cents) {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text('Naam bij de cadeaubon van ${euro(cents)}'),
+        content: SizedBox(
+          width: 640,
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(
+              controller: c,
+              autofocus: true,
+              keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
+              decoration: const InputDecoration(labelText: 'Naam'),
+              onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+            ),
+            const SizedBox(height: 8),
+            OnScreenKeyboard(
+              controller: c,
+              autoCapitalize: true,
+              onChanged: () {},
+              onEnter: () => Navigator.pop(ctx, c.text.trim()),
+              onClose: () => Navigator.pop(ctx, c.text.trim()),
+            ),
+          ]),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuleren')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, c.text.trim()),
+              child: const Text('Toevoegen')),
+        ],
+      ),
+    );
+  }
+
+  /// "Beheer": every issued voucher with what is left on it.
+  Future<void> _voucherOverview() async {
+    final list = await _withVoucherKey(VoucherApi.overview);
+    if (list == null || !mounted) {
+      inputFocus.requestFocus();
+      return;
+    }
+    final now = DateTime.now();
+    final open = list
+        .where((v) => !v.expired(now))
+        .fold(0, (sum, v) => sum + v.balanceCents);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cadeaubonnen'),
+        content: SizedBox(
+          width: 640,
+          height: 480,
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('${list.length} uitgegeven · nog in te leveren: ${euro(open)}',
+                style: Theme.of(ctx).textTheme.titleMedium),
+            const SizedBox(height: 8),
+            Expanded(
+              child: list.isEmpty
+                  ? const Center(child: Text('Nog geen cadeaubonnen'))
+                  : ListView.separated(
+                      itemCount: list.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (_, i) {
+                        final v = list[i];
+                        return ListTile(
+                          title: Text(v.title),
+                          subtitle: Text(v.details(now)),
+                          trailing: Text(
+                              v.balanceCents <= 0
+                                  ? 'Op\nvan ${euro(v.amountCents)}'
+                                  : '${euro(v.balanceCents)}\nvan ${euro(v.amountCents)}',
+                              textAlign: TextAlign.right),
+                        );
+                      },
+                    ),
+            ),
+          ]),
+        ),
+        actions: [
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Sluiten')),
+        ],
+      ),
+    );
     inputFocus.requestFocus();
   }
 
@@ -1061,6 +1161,12 @@ class _PosScreenState extends State<PosScreen> {
       for (var i = 0; i < scanned.length; i++)
         if (used[i] > 0) scanned[i].code: used[i]
     };
+    final names = <String, String>{
+      for (final l in cart)
+        if (bought.containsKey(l.product.ean) &&
+            l.product.description.isNotEmpty)
+          l.product.ean: l.product.description
+    };
     var notes = <String>[];
     final bookedVouchers = bought.isNotEmpty || redeemed.isNotEmpty;
     if (bookedVouchers) {
@@ -1068,7 +1174,10 @@ class _PosScreenState extends State<PosScreen> {
       final results = await _withVoucherKey(() async {
         try {
           return await VoucherApi.book(
-              saleId: saleId, bought: bought, redeemed: redeemed);
+              saleId: saleId,
+              bought: bought,
+              redeemed: redeemed,
+              names: names);
         } on VoucherException {
           // Misschien kwam het toch aan: voor de zekerheid terugdraaien.
           await SalesSync.reopened(saleId);
@@ -2474,6 +2583,7 @@ class _PosScreenState extends State<PosScreen> {
           item(Icons.upload_file, 'PLU inlezen', _import),
         item(Icons.download, 'PLU exporteren',
             store.products.isEmpty ? null : _export),
+        item(Icons.card_giftcard, 'Cadeaubonnen', _voucherOverview),
         item(Icons.help_outline, 'Hulp bij storingen',
             () => showHelpDialog(context, printerIp: settings.printerIp)),
         item(Icons.settings, 'Instellingen', _editSettings),
