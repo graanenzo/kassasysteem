@@ -2193,25 +2193,26 @@ class _PosScreenState extends State<PosScreen> {
           Expanded(
             child: OutlinedButton.icon(
               onPressed: _buyVoucher,
-              icon: const Icon(Icons.add),
-              label: const Text('Cadeaubon kopen', textAlign: TextAlign.center),
+              icon: const Icon(Icons.card_giftcard),
+              label: const Text('+ Cadeaubon kopen', textAlign: TextAlign.center),
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: OutlinedButton.icon(
               onPressed: cart.isEmpty ? null : _redeemVoucher,
-              icon: const Icon(Icons.remove),
+              icon: const Icon(Icons.card_giftcard),
               label: Text(
                   _voucher > 0
                       ? 'Ingeleverd ${euro(_voucher)}'
-                      : 'Cadeaubon inleveren',
+                      : '− Cadeaubon inleveren',
                   textAlign: TextAlign.center),
             ),
           ),
         ]),
         const SizedBox(height: 8),
-        OutlinedButton(
+        OutlinedButton.icon(
+          icon: const Icon(Icons.delete_outline),
           onPressed: (cart.isEmpty && paid == null)
               ? null
               : () => setState(() {
@@ -2220,7 +2221,7 @@ class _PosScreenState extends State<PosScreen> {
                     _voucher = 0;
                     _showLastSale = false;
                   }),
-          child: const Text('Leegmaken'),
+          label: const Text('Leegmaken'),
         ),
         ],
       ]),
