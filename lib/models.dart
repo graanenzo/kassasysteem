@@ -19,6 +19,9 @@ class Product {
   /// Price and EAN come from the sticker app (not saved; set on merge).
   final bool fromLabelApp;
 
+  /// Deposit (statiegeld) per piece in cents, charged on top of the price.
+  final int depositCents;
+
   const Product({
     required this.plu,
     required this.name,
@@ -28,6 +31,7 @@ class Product {
     this.ean = '',
     this.vatPercent = 9,
     this.fromLabelApp = false,
+    this.depositCents = 0,
   });
 
   Product copyWith({String? ean, SaleUnit? unit}) => Product(
@@ -39,6 +43,7 @@ class Product {
         ean: ean ?? this.ean,
         vatPercent: vatPercent,
         fromLabelApp: fromLabelApp,
+        depositCents: depositCents,
       );
 
   Product withLabelFlag(bool fromLabel) => Product(
@@ -50,6 +55,7 @@ class Product {
         ean: ean,
         vatPercent: vatPercent,
         fromLabelApp: fromLabel,
+        depositCents: depositCents,
       );
 
   String get displayName =>
@@ -63,6 +69,7 @@ class Product {
         'price': priceCents,
         'ean': ean,
         'vat': vatPercent,
+        if (depositCents > 0) 'deposit': depositCents,
       };
 
   factory Product.fromJson(Map<String, dynamic> j) => Product(
@@ -73,6 +80,7 @@ class Product {
         priceCents: j['price'] as int,
         ean: (j['ean'] ?? '') as String,
         vatPercent: (j['vat'] ?? 9) as int,
+        depositCents: (j['deposit'] ?? 0) as int,
       );
 }
 
@@ -126,6 +134,44 @@ Product giftVoucherProduct(int cents) => Product(
 bool isGiftVoucher(Product p) =>
     p.plu == 0 && p.name == 'Cadeaubon' && p.vatPercent == 0;
 
+const _depositName = 'Statiegeld';
+const _depositReturnName = 'Statiegeld retour';
+
+/// Deposit handed back for one returned bottle or egg box, in cents.
+const depositReturnCents = 25;
+
+/// "Statiegeld retour": a line with a negative amount.
+Product depositReturnProduct() => const Product(
+    plu: 0,
+    name: _depositReturnName,
+    unit: SaleUnit.piece,
+    priceCents: -depositReturnCents);
+
+/// True for a deposit line added by [withDeposit].
+bool isDepositLine(Product p) => p.plu == 0 && p.name == _depositName;
+
+bool _isAnyDeposit(Product p) =>
+    p.plu == 0 && (p.name == _depositName || p.name == _depositReturnName);
+
+/// The cart with a "Statiegeld" line after every product that has a deposit,
+/// with the same quantity. The cart itself only holds the products, so the
+/// deposit always follows them.
+List<CartLine> withDeposit(List<CartLine> cart) => [
+      for (final l in cart) ...[
+        l,
+        if (l.product.depositCents > 0)
+          CartLine(
+              product: Product(
+                  plu: 0,
+                  name: _depositName,
+                  unit: SaleUnit.piece,
+                  priceCents: l.product.depositCents,
+                  vatPercent: l.product.vatPercent),
+              unitPriceCents: l.product.depositCents,
+              quantity: l.quantity),
+      ]
+    ];
+
 /// Totals of a sale, with an optional discount (percentage) on everything.
 class SaleTotals {
   /// Sum of all lines before discount, in cents.
@@ -158,10 +204,13 @@ class SaleTotals {
 /// so the VAT on the receipt is calculated over the discounted amounts.
 SaleTotals saleTotals(List<CartLine> lines, {int discountPercent = 0}) {
   final gross = <int, int>{};
-  // Sold gift vouchers get no discount.
-  var vouchers = 0;
+  // Sold gift vouchers and deposit get no discount.
+  final noDiscount = <int, int>{};
   for (final l in lines) {
-    if (isGiftVoucher(l.product)) vouchers += l.totalCents;
+    if (isGiftVoucher(l.product) || _isAnyDeposit(l.product)) {
+      noDiscount.update(l.product.vatPercent, (v) => v + l.totalCents,
+          ifAbsent: () => l.totalCents);
+    }
     gross.update(l.product.vatPercent, (v) => v + l.totalCents,
         ifAbsent: () => l.totalCents);
   }
@@ -169,7 +218,7 @@ SaleTotals saleTotals(List<CartLine> lines, {int discountPercent = 0}) {
   var discount = 0;
   final byRate = <int, int>{};
   for (final e in gross.entries) {
-    final base = e.key == 0 ? e.value - vouchers : e.value;
+    final base = e.value - (noDiscount[e.key] ?? 0);
     final d = (base * discountPercent / 100).round();
     subtotal += e.value;
     discount += d;
@@ -209,6 +258,9 @@ class InvoiceInfo {
     this.paid = true,
   });
 }
+
+/// No discount on this line (gift voucher or deposit).
+bool hasNoDiscount(Product p) => isGiftVoucher(p) || _isAnyDeposit(p);
 
 /// Amount excluding VAT per rate, from [SaleTotals.byRate] (VAT included).
 Map<int, int> exVatByRate(SaleTotals t) {

@@ -222,6 +222,8 @@ Product articleFromJson(Map<String, dynamic> j) {
     ean: perKg ? raw : completeEan(raw, plu, cents),
     vatPercent: (j['btw'] as num?)?.toInt() ?? 9,
     fromLabelApp: j['sticker'] == true,
+    depositCents:
+        (num.parse((j['statiegeld'] ?? 0).toString()) * 100).round(),
   );
 }
 

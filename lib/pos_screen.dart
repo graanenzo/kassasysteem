@@ -122,7 +122,8 @@ class _PosScreenState extends State<PosScreen> {
       cart.isEmpty;
 
   int get _discountPercent => _staffDiscount ? staffDiscountPercent : 0;
-  SaleTotals get totals => saleTotals(cart, discountPercent: _discountPercent);
+  SaleTotals get totals =>
+      saleTotals(withDeposit(cart), discountPercent: _discountPercent);
   int get total => totals.total;
 
   @override
@@ -206,13 +207,6 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
-  String get _labelsTooltip {
-    final t = store.labelsFetchedAt;
-    if (t == null) return 'Productlijst ophalen';
-    String two(int n) => n.toString().padLeft(2, '0');
-    return 'Productlijst ophalen (gebeurt ook elke 2 minuten)\n'
-        'Laatst: ${two(t.day)}-${two(t.month)} ${two(t.hour)}:${two(t.minute)}';
-  }
 
   @override
   void dispose() {
@@ -646,7 +640,7 @@ class _PosScreenState extends State<PosScreen> {
 
   // --------------------------------------------------------------- shortcuts
 
-  /// Two buttons under the cart: sourdough bread and the pastry menu.
+  /// Products without scanning: sourdough, pastry menu and own product.
   Widget _shortcutBar() {
     Widget button(String label, VoidCallback onPressed) => Expanded(
           child: SizedBox(
@@ -666,6 +660,8 @@ class _PosScreenState extends State<PosScreen> {
             () => _addProduct(sourdough.product)),
         const SizedBox(width: 12),
         button('Gebak', _pastryMenu),
+        const SizedBox(width: 12),
+        button('+ Eigen product', () => _addOwnProduct()),
       ]),
     );
   }
@@ -830,7 +826,7 @@ class _PosScreenState extends State<PosScreen> {
       InvoiceInfo? invoice,
       String? programCustomer}) async {
     if (cart.isEmpty) return;
-    final lines = List<CartLine>.of(cart);
+    final lines = withDeposit(cart);
     final sum = total;
     final discountPercent = _discountPercent;
     // Op rekening: daar wordt geen cadeaubon verrekend.
@@ -999,7 +995,7 @@ class _PosScreenState extends State<PosScreen> {
           });
           try {
             final number = await createInvoice(
-              lines: List<CartLine>.of(cart),
+              lines: withDeposit(cart),
               discountPercent: _discountPercent,
               receiptNo: settings.nextReceiptNo,
               customerName: name.text.trim(),
@@ -1157,7 +1153,7 @@ class _PosScreenState extends State<PosScreen> {
           try {
             await sendToInvoiceProgram(
               customer: c,
-              lines: List<CartLine>.of(cart),
+              lines: withDeposit(cart),
               discountPercent: _discountPercent,
               receiptNo: settings.nextReceiptNo,
             );
@@ -1289,7 +1285,7 @@ class _PosScreenState extends State<PosScreen> {
     setState(() {
       cart
         ..clear()
-        ..addAll(sale.lines);
+        ..addAll(sale.lines.where((l) => !isDepositLine(l.product)));
       _staffDiscount = sale.discountPercent > 0;
       _voucher = sale.voucherCents;
       if (_sameDay(sale.time, _totalDay)) {
@@ -1625,40 +1621,13 @@ class _PosScreenState extends State<PosScreen> {
         actions: [
           Center(child: Text('Vandaag: ${euro(todayTotal)}')),
           const SizedBox(width: 16),
-          if (store.cloud == null)
-            TextButton.icon(
-              onPressed: _import,
-              icon: const Icon(Icons.upload_file),
-              label: Text('PLU inlezen (${store.products.length})'),
-            )
-          else
-            Center(child: Text('${store.products.length} producten')),
-          IconButton(
-            tooltip: _labelsTooltip,
-            onPressed: _syncing ? null : () => _syncLabels(),
-            icon: _syncing
-                ? const SizedBox(
+          if (_syncing)
+            const Center(
+                child: SizedBox(
                     width: 20,
                     height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2))
-                : const Icon(Icons.sync),
-          ),
-          TextButton.icon(
-            onPressed: store.products.isEmpty ? null : _export,
-            icon: const Icon(Icons.download),
-            label: const Text('PLU exporteren'),
-          ),
-          IconButton(
-            tooltip: 'Hulp bij storingen',
-            onPressed: () =>
-                showHelpDialog(context, printerIp: settings.printerIp),
-            icon: const Icon(Icons.help_outline),
-          ),
-          IconButton(
-            tooltip: 'Instellingen',
-            onPressed: _editSettings,
-            icon: const Icon(Icons.settings),
-          ),
+                    child: CircularProgressIndicator(strokeWidth: 2))),
+          _manageMenu(),
           const SizedBox(width: 8),
         ],
       ),
@@ -2008,7 +1977,7 @@ class _PosScreenState extends State<PosScreen> {
       separatorBuilder: (_, __) => const Divider(height: 1),
       itemBuilder: (_, i) {
         final l = cart[i];
-        return ListTile(
+        final tile = ListTile(
           title: Text(l.product.displayName),
           subtitle: Text(l.product.plu == 0
               ? lineDetail(l)
@@ -2045,7 +2014,118 @@ class _PosScreenState extends State<PosScreen> {
             ),
           ]),
         );
+        if (l.product.depositCents == 0) return tile;
+        return Column(children: [
+          tile,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 0, 64, 6),
+            child: Row(children: [
+              Text('Statiegeld ${l.quantity} x '
+                  '${money(l.product.depositCents)}'),
+              const Spacer(),
+              Text(euro(l.product.depositCents * l.quantity)),
+            ]),
+          ),
+        ]);
       },
+    );
+  }
+
+  /// One of the buttons for the current customer (icon above the text).
+  Widget _action(IconData icon, String label, VoidCallback? onPressed,
+      {bool active = false}) {
+    final content = Column(mainAxisSize: MainAxisSize.min, children: [
+      Icon(icon),
+      const SizedBox(height: 2),
+      Text(label, textAlign: TextAlign.center, maxLines: 1,
+          overflow: TextOverflow.ellipsis),
+    ]);
+    const padding = EdgeInsets.symmetric(horizontal: 4);
+    return Expanded(
+      child: SizedBox(
+        height: 60,
+        child: active
+            ? FilledButton.tonal(
+                style: FilledButton.styleFrom(padding: padding),
+                onPressed: onPressed,
+                child: content)
+            : OutlinedButton(
+                style: OutlinedButton.styleFrom(padding: padding),
+                onPressed: onPressed,
+                child: content),
+      ),
+    );
+  }
+
+  /// "Cadeaubon": buy one or hand one in.
+  Future<void> _voucherMenu() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Cadeaubon'),
+        children: [
+          SimpleDialogOption(
+            onPressed: () => Navigator.pop(ctx, 'buy'),
+            child: const ListTile(
+              leading: Icon(Icons.add),
+              title: Text('Cadeaubon kopen'),
+            ),
+          ),
+          if (cart.isNotEmpty)
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(ctx, 'redeem'),
+              child: ListTile(
+                leading: const Icon(Icons.remove),
+                title: Text(_voucher > 0
+                    ? 'Ingeleverd ${euro(_voucher)} wijzigen'
+                    : 'Cadeaubon inleveren'),
+              ),
+            ),
+        ],
+      ),
+    );
+    if (choice == 'buy') {
+      await _buyVoucher();
+    } else if (choice == 'redeem') {
+      await _redeemVoucher();
+    } else {
+      inputFocus.requestFocus();
+    }
+  }
+
+  /// Everything that is not needed while serving a customer.
+  Widget _manageMenu() {
+    PopupMenuItem<VoidCallback> item(
+            IconData icon, String label, VoidCallback? action) =>
+        PopupMenuItem<VoidCallback>(
+          value: action,
+          enabled: action != null,
+          child: ListTile(leading: Icon(icon), title: Text(label)),
+        );
+    return PopupMenuButton<VoidCallback>(
+      tooltip: 'Beheer',
+      onSelected: (action) => action(),
+      itemBuilder: (_) => [
+        item(Icons.add_box_outlined, 'Nieuw product toevoegen',
+            () => _addOwnProduct(newProduct: true)),
+        item(Icons.sync, 'Productlijst verversen (${store.products.length})',
+            _syncing ? null : () => _syncLabels()),
+        if (store.cloud == null)
+          item(Icons.upload_file, 'PLU inlezen', _import),
+        item(Icons.download, 'PLU exporteren',
+            store.products.isEmpty ? null : _export),
+        item(Icons.help_outline, 'Hulp bij storingen',
+            () => showHelpDialog(context, printerIp: settings.printerIp)),
+        item(Icons.settings, 'Instellingen', _editSettings),
+      ],
+      child: const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 12),
+        child: Row(children: [
+          Icon(Icons.menu),
+          SizedBox(width: 6),
+          Text('Beheer'),
+        ]),
+      ),
     );
   }
 
@@ -2079,17 +2159,6 @@ class _PosScreenState extends State<PosScreen> {
           onSubmitted: _onSubmit,
         ),
         const SizedBox(height: 8),
-        // Direct onder de zoekbalk: een product dat niet gevonden wordt,
-        // voeg je hier met een eigen prijs toe.
-        SizedBox(
-          height: 52,
-          child: FilledButton.tonalIcon(
-            onPressed: () => _addOwnProduct(),
-            icon: const Icon(Icons.add),
-            label: const Text('Eigen product / prijs',
-                style: TextStyle(fontSize: 18)),
-          ),
-        ),
         Expanded(
           child: ListView(children: [
             for (final p in results)
@@ -2123,6 +2192,43 @@ class _PosScreenState extends State<PosScreen> {
         if (paid != null && paid.voucherCents > 0)
           Text('+ ${euro(paid.voucherCents)} met cadeaubon',
               textAlign: TextAlign.right),
+        const SizedBox(height: 8),
+        if (_canReopen) ...[
+          OutlinedButton.icon(
+            onPressed: _reopenLastSale,
+            icon: const Icon(Icons.undo),
+            label: Text('Vorige klant heropenen '
+                '(${euro(_lastSale!.totals.total)})'),
+          ),
+          const SizedBox(height: 8),
+        ],
+        Row(children: [
+          _action(Icons.card_giftcard,
+              _voucher > 0 ? 'Bon ${euro(_voucher)}' : 'Cadeaubon', _voucherMenu),
+          const SizedBox(width: 8),
+          _action(Icons.recycling, 'Statiegeld retour',
+              () => _addProduct(depositReturnProduct())),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
+          _action(
+              _staffDiscount ? Icons.check_box : Icons.percent,
+              'Korting $staffDiscountPercent%${_staffDiscount ? ' aan' : ''}',
+              () => setState(() => _staffDiscount = !_staffDiscount),
+              active: _staffDiscount),
+          const SizedBox(width: 8),
+          _action(
+              Icons.delete_outline,
+              'Leegmaken',
+              (cart.isEmpty && paid == null)
+                  ? null
+                  : () => setState(() {
+                        cart.clear();
+                        _staffDiscount = false;
+                        _voucher = 0;
+                        _showLastSale = false;
+                      })),
+        ]),
         const SizedBox(height: 16),
         SizedBox(
           height: 64,
@@ -2149,61 +2255,6 @@ class _PosScreenState extends State<PosScreen> {
             icon: const Icon(Icons.description_outlined),
             label: const Text('Factuur', style: TextStyle(fontSize: 18)),
           ),
-        ),
-        if (_canReopen) ...[
-          const SizedBox(height: 8),
-          OutlinedButton.icon(
-            onPressed: _reopenLastSale,
-            icon: const Icon(Icons.undo),
-            label: Text('Vorige klant heropenen '
-                '(${euro(_lastSale!.totals.total)})'),
-          ),
-        ],
-        const SizedBox(height: 8),
-        _staffDiscount
-            ? FilledButton.tonalIcon(
-                onPressed: () => setState(() => _staffDiscount = false),
-                icon: const Icon(Icons.check_box),
-                label: Text('Personeelskorting $staffDiscountPercent% (aan)'),
-              )
-            : OutlinedButton.icon(
-                onPressed: () => setState(() => _staffDiscount = true),
-                icon: const Icon(Icons.check_box_outline_blank),
-                label: Text('Personeelskorting $staffDiscountPercent%'),
-              ),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: _buyVoucher,
-              icon: const Icon(Icons.add),
-              label: const Text('Cadeaubon kopen', textAlign: TextAlign.center),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: OutlinedButton.icon(
-              onPressed: cart.isEmpty ? null : _redeemVoucher,
-              icon: const Icon(Icons.remove),
-              label: Text(
-                  _voucher > 0
-                      ? 'Ingeleverd ${euro(_voucher)}'
-                      : 'Cadeaubon inleveren',
-                  textAlign: TextAlign.center),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        OutlinedButton(
-          onPressed: (cart.isEmpty && paid == null)
-              ? null
-              : () => setState(() {
-                    cart.clear();
-                    _staffDiscount = false;
-                    _voucher = 0;
-                    _showLastSale = false;
-                  }),
-          child: const Text('Leegmaken'),
         ),
         ],
       ]),

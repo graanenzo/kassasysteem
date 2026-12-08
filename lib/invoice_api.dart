@@ -136,9 +136,10 @@ Future<List<InvoiceCustomer>> fetchInvoiceCustomers() async {
 /// kilos with a price per kg.
 List<Map<String, dynamic>> invoiceProgramLines(
     List<CartLine> lines, int discountPercent) {
-  final f = 1 - discountPercent / 100;
-  double ex(int cents, int vat) =>
-      double.parse((cents / 100 * f / (1 + vat / 100)).toStringAsFixed(4));
+  double ex(int cents, int vat, [bool full = false]) {
+    final f = full ? 1 : 1 - discountPercent / 100;
+    return double.parse((cents / 100 * f / (1 + vat / 100)).toStringAsFixed(4));
+  }
   return [
     for (final l in lines)
       if (l.grams != null)
@@ -154,7 +155,8 @@ List<Map<String, dynamic>> invoiceProgramLines(
           'description': l.product.displayName,
           'unit': null,
           'quantity': l.quantity,
-          'unit_price': ex(l.unitPriceCents, l.product.vatPercent),
+          'unit_price': ex(l.unitPriceCents, l.product.vatPercent,
+              hasNoDiscount(l.product)),
           'vat_rate': l.product.vatPercent / 100,
         }
   ];
