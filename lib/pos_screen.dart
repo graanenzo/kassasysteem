@@ -122,7 +122,8 @@ class _PosScreenState extends State<PosScreen> {
       cart.isEmpty;
 
   int get _discountPercent => _staffDiscount ? staffDiscountPercent : 0;
-  SaleTotals get totals => saleTotals(cart, discountPercent: _discountPercent);
+  SaleTotals get totals =>
+      saleTotals(withDeposit(cart), discountPercent: _discountPercent);
   int get total => totals.total;
 
   @override
@@ -646,7 +647,7 @@ class _PosScreenState extends State<PosScreen> {
 
   // --------------------------------------------------------------- shortcuts
 
-  /// Two buttons under the cart: sourdough bread and the pastry menu.
+  /// Buttons under the cart: sourdough, pastry menu and deposit return.
   Widget _shortcutBar() {
     Widget button(String label, VoidCallback onPressed) => Expanded(
           child: SizedBox(
@@ -666,6 +667,9 @@ class _PosScreenState extends State<PosScreen> {
             () => _addProduct(sourdough.product)),
         const SizedBox(width: 12),
         button('Gebak', _pastryMenu),
+        const SizedBox(width: 12),
+        button('Statiegeld retour  ${euro(-depositReturnCents)}',
+            () => _addProduct(depositReturnProduct())),
       ]),
     );
   }
@@ -830,7 +834,7 @@ class _PosScreenState extends State<PosScreen> {
       InvoiceInfo? invoice,
       String? programCustomer}) async {
     if (cart.isEmpty) return;
-    final lines = List<CartLine>.of(cart);
+    final lines = withDeposit(cart);
     final sum = total;
     final discountPercent = _discountPercent;
     // Op rekening: daar wordt geen cadeaubon verrekend.
@@ -999,7 +1003,7 @@ class _PosScreenState extends State<PosScreen> {
           });
           try {
             final number = await createInvoice(
-              lines: List<CartLine>.of(cart),
+              lines: withDeposit(cart),
               discountPercent: _discountPercent,
               receiptNo: settings.nextReceiptNo,
               customerName: name.text.trim(),
@@ -1157,7 +1161,7 @@ class _PosScreenState extends State<PosScreen> {
           try {
             await sendToInvoiceProgram(
               customer: c,
-              lines: List<CartLine>.of(cart),
+              lines: withDeposit(cart),
               discountPercent: _discountPercent,
               receiptNo: settings.nextReceiptNo,
             );
@@ -1289,7 +1293,7 @@ class _PosScreenState extends State<PosScreen> {
     setState(() {
       cart
         ..clear()
-        ..addAll(sale.lines);
+        ..addAll(sale.lines.where((l) => !isDepositLine(l.product)));
       _staffDiscount = sale.discountPercent > 0;
       _voucher = sale.voucherCents;
       if (_sameDay(sale.time, _totalDay)) {
@@ -2008,7 +2012,7 @@ class _PosScreenState extends State<PosScreen> {
       separatorBuilder: (_, __) => const Divider(height: 1),
       itemBuilder: (_, i) {
         final l = cart[i];
-        return ListTile(
+        final tile = ListTile(
           title: Text(l.product.displayName),
           subtitle: Text(l.product.plu == 0
               ? lineDetail(l)
@@ -2045,6 +2049,19 @@ class _PosScreenState extends State<PosScreen> {
             ),
           ]),
         );
+        if (l.product.depositCents == 0) return tile;
+        return Column(children: [
+          tile,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(32, 0, 64, 6),
+            child: Row(children: [
+              Text('Statiegeld ${l.quantity} x '
+                  '${money(l.product.depositCents)}'),
+              const Spacer(),
+              Text(euro(l.product.depositCents * l.quantity)),
+            ]),
+          ),
+        ]);
       },
     );
   }
