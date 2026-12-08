@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'models.dart';
 import 'storage.dart';
+import 'vouchers.dart';
 
 const _file = 'held_sales.json';
 
@@ -17,17 +18,22 @@ class HeldSale {
   /// Value of a handed-in gift voucher in cents.
   final int voucherCents;
 
+  /// Scanned gift vouchers handed in by this customer.
+  final List<ScannedVoucher> scanned;
+
   const HeldSale({
     required this.time,
     required this.lines,
     this.staffDiscount = false,
     this.voucherCents = 0,
+    this.scanned = const [],
   });
 
   Map<String, dynamic> toJson() => {
         'time': time.toIso8601String(),
         'discount': staffDiscount,
         'voucher': voucherCents,
+        'scanned': [for (final v in scanned) v.toJson()],
         'lines': [
           for (final l in lines)
             {
@@ -43,6 +49,10 @@ class HeldSale {
         time: DateTime.parse(j['time'] as String),
         staffDiscount: j['discount'] == true,
         voucherCents: (j['voucher'] ?? 0) as int,
+        scanned: [
+          for (final v in (j['scanned'] ?? []) as List)
+            ScannedVoucher.fromJson(Map<String, dynamic>.from(v as Map))
+        ],
         lines: [
           for (final l in j['lines'] as List)
             CartLine(

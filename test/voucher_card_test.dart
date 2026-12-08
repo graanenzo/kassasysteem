@@ -1,0 +1,43 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:kassasysteem/held.dart';
+import 'package:kassasysteem/models.dart';
+import 'package:kassasysteem/vouchers.dart';
+
+void main() {
+  test('cadeaubon-barcode: 99, 13 cijfers en een kloppend controlecijfer', () {
+    expect(isVoucherCode('9900000000013'), isFalse);
+    expect(isVoucherCode('9912345678909'), isTrue);
+    expect(isVoucherCode('9912345678908'), isFalse);
+    expect(isVoucherCode('8718182795219'), isFalse);
+    expect(isVoucherCode('2000149004257'), isFalse);
+    expect(isVoucherCode('99123'), isFalse);
+  });
+
+  test('saldo wordt op volgorde gebruikt, de rest blijft staan', () {
+    expect(allocateVouchers([1000, 2500], 1750), [1000, 750]);
+    expect(allocateVouchers([2500], 1000), [1000]);
+    expect(allocateVouchers([500], 0), [0]);
+    expect(allocateVouchers([500], -25), [0]);
+    expect(allocateVouchers([], 100), isEmpty);
+  });
+
+  test('pas en saldo blijven bewaard bij een klant in de wacht', () {
+    final held = HeldSale(
+        time: DateTime(2026, 12, 8),
+        scanned: const [ScannedVoucher('9912345678909', 1500)],
+        lines: [
+          CartLine(
+              product: giftVoucherProduct(1000, code: '9912345678909'),
+              unitPriceCents: 1000)
+        ]);
+    final back = decodeHeld(encodeHeld([held])).single;
+    expect(back.scanned.single.balanceCents, 1500);
+    expect(back.lines.single.product.ean, '9912345678909');
+    expect(isGiftVoucher(back.lines.single.product), isTrue);
+  });
+
+  test('regel op de bon toont alleen de laatste vier cijfers', () {
+    final r = VoucherResult('9912345678909', 1500, DateTime(2028, 12, 8));
+    expect(r.receiptLine, 'Bon ..8909: saldo 15,00\ngeldig t/m 08-12-2028');
+  });
+}

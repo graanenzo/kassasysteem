@@ -73,7 +73,7 @@ Map<String, dynamic> salePayload({
 }
 
 class SalesSync {
-  static bool _busy = false;
+  static Future<void>? _running;
 
   static Future<List<Map<String, dynamic>>> _read() async {
     final text = await readText(_queueFile);
@@ -107,9 +107,11 @@ class SalesSync {
 
   /// Sends the queue in order; stops at the first failure (offline) and
   /// tries again next time.
-  static Future<void> send() async {
-    if (_busy) return;
-    _busy = true;
+  /// While a send is running, callers wait for that one.
+  static Future<void> send() =>
+      _running ??= _drain().whenComplete(() => _running = null);
+
+  static Future<void> _drain() async {
     try {
       var q = await _read();
       while (q.isNotEmpty) {
@@ -125,8 +127,8 @@ class SalesSync {
           await _write(q);
         }
       }
-    } finally {
-      _busy = false;
+    } catch (_) {
+      // Unreadable queue or storage: try again later.
     }
   }
 

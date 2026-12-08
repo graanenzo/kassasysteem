@@ -23,6 +23,7 @@ import 'shortcuts.dart';
 import 'sales_sync.dart';
 import 'sounds.dart';
 import 'storage.dart';
+import 'vouchers.dart';
 
 /// The last paid sale, kept so it stays on screen after "Bon" / "Geen bon"
 /// and can be reopened.
@@ -35,6 +36,11 @@ class _PaidSale {
 
   /// Part paid with a gift voucher, in cents.
   final int voucherCents;
+
+  /// Scanned vouchers handed in, and whether voucher cards were sold or used.
+  final List<ScannedVoucher> scanned;
+  final int manualVoucherCents;
+  final bool bookedVouchers;
 
   /// Set when the sale was given as an invoice (factuur).
   final String? invoiceNumber;
@@ -52,6 +58,9 @@ class _PaidSale {
     required this.lines,
     required this.discountPercent,
     this.voucherCents = 0,
+    this.scanned = const [],
+    this.manualVoucherCents = 0,
+    this.bookedVouchers = false,
     this.invoiceNumber,
     this.programCustomer,
     this.saleId,
@@ -101,13 +110,29 @@ class _PosScreenState extends State<PosScreen> {
   static const staffDiscountPercent = 10;
   bool _staffDiscount = false;
 
-  /// Value of the customer's gift voucher in cents; 0 without voucher.
+  /// Value of an old paper voucher (typed amount) in cents; 0 without.
   int _voucher = 0;
+
+  /// Scanned voucher cards that the customer hands in.
+  List<ScannedVoucher> _scanned = [];
+
+  /// Everything the customer hands in.
+  int get _voucherValue =>
+      _voucher + _scanned.fold(0, (sum, v) => sum + v.balanceCents);
+
+  /// True while vouchers are being booked; blocks a second checkout.
+  bool _booking = false;
   /// A handed-in voucher cannot pay for a newly bought one.
   int get _vouchersBought => cart
       .where((l) => isGiftVoucher(l.product))
       .fold(0, (sum, l) => sum + l.totalCents);
-  int get _voucherUsed => voucherUsed(_voucher, total - _vouchersBought);
+  int get _voucherUsed =>
+      voucherUsed(_voucherValue, total - _vouchersBought);
+
+  void _clearVouchers() {
+    _voucher = 0;
+    _scanned = [];
+  }
 
   /// Last paid sale; can be reopened as long as no new customer has a
   /// product in the cart.
@@ -232,6 +257,10 @@ class _PosScreenState extends State<PosScreen> {
     input.clear();
     setState(() => results = []);
     final clean = code.trim();
+    if (isVoucherCode(clean)) {
+      _handleVoucher(clean);
+      return;
+    }
     // QR codes and other non-numeric codes are never products.
     final numeric = RegExp(r'^\d+$').hasMatch(clean);
     final r = numeric ? resolveScan(clean, store) : null;
@@ -277,6 +306,12 @@ class _PosScreenState extends State<PosScreen> {
     if (DateTime.now().difference(_lastScanAt).inMilliseconds < 300) return;
     final t = text.trim();
     if (t.isEmpty) return;
+
+    if (isVoucherCode(t)) {
+      _clearInput();
+      _handleVoucher(t);
+      return;
+    }
 
     if (RegExp(r'^\d+$').hasMatch(t)) {
       Product? p;
@@ -374,6 +409,7 @@ class _PosScreenState extends State<PosScreen> {
         final i = cart.indexWhere((l) =>
             l.product.plu == p.plu &&
             l.product.name == p.name &&
+            (!isGiftVoucher(p) || l.product.ean == p.ean) &&
             l.grams == null &&
             l.unitPriceCents == price);
         if (i >= 0) {
@@ -623,20 +659,240 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  /// "+": the customer buys a gift voucher; it goes on the receipt.
-  Future<void> _buyVoucher() async {
-    final cents = await _askAmount('Cadeaubon kopen');
+  void _message(String text, {bool error = false}) {
     if (!mounted) return;
-    if (cents != null && cents > 0) {
-      await _addProduct(giftVoucherProduct(cents));
-    } else {
-      inputFocus.requestFocus();
-    }
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(text),
+      backgroundColor: error ? Colors.red.shade700 : null,
+      duration: Duration(seconds: error ? 6 : 4),
+    ));
   }
 
-  /// "-": the customer hands in a voucher; it is taken off the amount to pay.
+  /// Runs a voucher request; asks to log in when needed. Returns null when
+  /// it failed (the cashier has then seen why).
+  Future<T?> _withVoucherLogin<T>(Future<T> Function() action) async {
+    // Reversals that are still waiting go first.
+    await SalesSync.send();
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (!mounted) return null;
+      // A dialog on screen: scans and taps wait until this is done.
+      final navigator = Navigator.of(context, rootNavigator: true);
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (_) => const Center(child: CircularProgressIndicator()),
+      );
+      try {
+        final result = await action();
+        navigator.pop();
+        return result;
+      } on VoucherLoginNeeded {
+        navigator.pop();
+        if (!await _voucherLogin()) return null;
+      } catch (e) {
+        navigator.pop();
+        playError();
+        _message('Cadeaubon: $e', error: true);
+        return null;
+      }
+    }
+    return null;
+  }
+
+  /// Log in once on this device with a dashboard account.
+  Future<bool> _voucherLogin() async {
+    if (!mounted) return false;
+    final user = TextEditingController();
+    final password = TextEditingController();
+    var keys = user;
+    var busy = false;
+    String? error;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        Future<void> submit() async {
+          if (busy) return;
+          setD(() {
+            busy = true;
+            error = null;
+          });
+          try {
+            await VoucherApi.login(user.text, password.text);
+            if (ctx.mounted) Navigator.pop(ctx, true);
+          } catch (e) {
+            setD(() {
+              busy = false;
+              error = '$e';
+            });
+          }
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Inloggen voor cadeaubonnen'),
+          content: SizedBox(
+            width: 640,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Text('Eenmalig op dit apparaat, met je inlog van het '
+                  'dashboard.'),
+              TextField(
+                controller: user,
+                autofocus: true,
+                keyboardType: TextInputType.none,
+                onTap: () => setD(() => keys = user),
+                decoration: const InputDecoration(
+                    labelText: 'Inlognaam (of e-mailadres)'),
+              ),
+              TextField(
+                controller: password,
+                obscureText: true,
+                keyboardType: TextInputType.none,
+                onTap: () => setD(() => keys = password),
+                onSubmitted: (_) => submit(),
+                decoration: const InputDecoration(labelText: 'Wachtwoord'),
+              ),
+              if (error != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(error!,
+                      style: TextStyle(color: Colors.red.shade700)),
+                ),
+              const SizedBox(height: 8),
+              OnScreenKeyboard(
+                controller: keys,
+                onChanged: () => setD(() {}),
+                onEnter: () => keys == user
+                    ? setD(() => keys = password)
+                    : submit(),
+                onClose: () => setD(() {}),
+              ),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: busy ? null : () => Navigator.pop(ctx, false),
+                child: const Text('Annuleren')),
+            FilledButton(
+                onPressed: busy ? null : submit,
+                child: const Text('Inloggen')),
+          ],
+        );
+      }),
+    );
+    return ok == true;
+  }
+
+  /// Asks to scan a voucher card (or type its number).
+  Future<String?> _askVoucherCode(String title) {
+    final c = TextEditingController();
+    return showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text(title),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: c,
+            autofocus: true,
+            keyboardType: TextInputType.none, // scanner of cijfers hieronder
+            decoration: const InputDecoration(
+                labelText: 'Scan de bon (of typ het nummer)'),
+            onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: 300,
+            child: NumPad(
+              controller: c,
+              onEnter: () => Navigator.pop(ctx, c.text.trim()),
+              enterLabel: 'Verder',
+            ),
+          ),
+        ]),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuleren')),
+        ],
+      ),
+    );
+  }
+
+  /// A voucher card was scanned. A new card is sold, an active card is
+  /// handed in. [buying] is set when chosen from the voucher menu.
+  Future<void> _handleVoucher(String code, {bool? buying}) async {
+    _clearError();
+    if (!isVoucherCode(code)) {
+      playError();
+      _message('Dit is geen cadeaubon-barcode', error: true);
+      return;
+    }
+    final inCart = cart.any(
+        (l) => isGiftVoucher(l.product) && l.product.ean == code);
+    if (inCart || _scanned.any((v) => v.code == code)) {
+      _message('Deze cadeaubon staat al op de bon');
+      return;
+    }
+    final status = await _withVoucherLogin(() => VoucherApi.status(code));
+    if (status == null || !mounted) {
+      inputFocus.requestFocus();
+      return;
+    }
+    final isNew = status.status == 'nieuw';
+    String? problem;
+    if (buying == true && !isNew) {
+      problem = 'Deze cadeaubon is al verkocht '
+          '(saldo ${euro(status.balanceCents)})';
+    } else if (buying == false && isNew) {
+      problem = 'Deze cadeaubon is niet geactiveerd';
+    } else if (status.status == 'leeg') {
+      problem = 'Deze cadeaubon is op (saldo ${euro(0)})';
+    } else if (status.status == 'verlopen') {
+      problem = 'Deze cadeaubon is verlopen';
+    } else if (!isNew && cart.isEmpty) {
+      _message('Saldo op deze cadeaubon: ${euro(status.balanceCents)}. '
+          'Scan eerst de producten om ermee te betalen.');
+      inputFocus.requestFocus();
+      return;
+    }
+    if (problem != null) {
+      playError();
+      _message(problem, error: true);
+    } else if (isNew) {
+      final cents = await _askAmount(
+          'Nieuwe cadeaubon ..${shortCode(code)} verkopen');
+      if (!mounted) return;
+      if (cents != null && cents > 100000) {
+        _message('Maximaal ${euro(100000)} per cadeaubon', error: true);
+      } else if (cents != null && cents > 0) {
+        await _addProduct(giftVoucherProduct(cents, code: code));
+      }
+    } else {
+      setState(() =>
+          _scanned = [..._scanned, ScannedVoucher(code, status.balanceCents)]);
+      _message('Cadeaubon ..${shortCode(code)}: saldo '
+          '${euro(status.balanceCents)}');
+    }
+    inputFocus.requestFocus();
+  }
+
+  /// "Kopen" or "Inleveren" from the voucher menu.
+  Future<void> _scanVoucher({required bool buying}) async {
+    final code = await _askVoucherCode(
+        buying ? 'Cadeaubon kopen' : 'Cadeaubon inleveren');
+    if (!mounted) return;
+    if (code == null || code.isEmpty) {
+      inputFocus.requestFocus();
+      return;
+    }
+    await _handleVoucher(code, buying: buying);
+  }
+
+  /// An old paper voucher from the list: the cashier types the amount.
   Future<void> _redeemVoucher() async {
-    final cents = await _askAmount('Cadeaubon inleveren (totaal ${euro(total)})',
+    final cents = await _askAmount(
+        'Oude papieren bon (totaal ${euro(total)})',
         current: _voucher);
     if (!mounted) return;
     if (cents != null) setState(() => _voucher = cents);
@@ -830,17 +1086,55 @@ class _PosScreenState extends State<PosScreen> {
       {required bool printBon,
       InvoiceInfo? invoice,
       String? programCustomer}) async {
-    if (cart.isEmpty) return;
+    if (cart.isEmpty || _booking) return;
     final lines = withDeposit(cart);
     final sum = total;
     final discountPercent = _discountPercent;
     // Op rekening: daar wordt geen cadeaubon verrekend.
     final voucherCents = programCustomer != null ? 0 : _voucherUsed;
+    final manualCents = _voucher;
+    final scanned = _scanned;
+    // Cadeaubon-passen eerst in de database boeken. Lukt dat niet, dan wordt
+    // er niet afgerekend.
+    final saleId = newSaleId();
+    final bought = <String, int>{
+      for (final l in cart)
+        if (isGiftVoucher(l.product) && l.product.ean.isNotEmpty)
+          l.product.ean: l.totalCents
+    };
+    // Eerst de ingetypte (papieren) bon, dan de gescande passen.
+    final used = allocateVouchers(
+        [for (final v in scanned) v.balanceCents],
+        voucherCents - voucherUsed(manualCents, voucherCents));
+    final redeemed = <String, int>{
+      for (var i = 0; i < scanned.length; i++)
+        if (used[i] > 0) scanned[i].code: used[i]
+    };
+    var notes = <String>[];
+    final bookedVouchers = bought.isNotEmpty || redeemed.isNotEmpty;
+    if (bookedVouchers) {
+      _booking = true;
+      final results = await _withVoucherLogin(() async {
+        try {
+          return await VoucherApi.book(
+              saleId: saleId, bought: bought, redeemed: redeemed);
+        } on VoucherException {
+          // Misschien kwam het toch aan: voor de zekerheid terugdraaien.
+          await SalesSync.reopened(saleId);
+          rethrow;
+        }
+      });
+      _booking = false;
+      if (results == null || !mounted) {
+        inputFocus.requestFocus();
+        return;
+      }
+      notes = [for (final r in results) r.receiptLine];
+    }
     final now = DateTime.now();
     final no = settings.nextReceiptNo;
     settings.nextReceiptNo++;
     await settings.save();
-    final saleId = newSaleId();
     final method = programCustomer != null
         ? 'factuurprogramma'
         : invoice != null
@@ -881,13 +1175,16 @@ class _PosScreenState extends State<PosScreen> {
           lines: lines,
           discountPercent: discountPercent,
           voucherCents: voucherCents,
+          scanned: scanned,
+          manualVoucherCents: manualCents,
+          bookedVouchers: bookedVouchers,
           invoiceNumber: invoice?.number,
           programCustomer: programCustomer,
           saleId: saleId);
       _showLastSale = true;
       cart.clear();
       _staffDiscount = false;
-      _voucher = 0;
+      _clearVouchers();
       todayTotal += sum;
     });
     if (printBon) {
@@ -903,6 +1200,7 @@ class _PosScreenState extends State<PosScreen> {
                 logo: await loadLogo(),
                 discountPercent: discountPercent,
                 voucherCents: voucherCents,
+                voucherNotes: notes,
                 invoice: invoice),
           );
         } else {
@@ -913,6 +1211,7 @@ class _PosScreenState extends State<PosScreen> {
               time: now,
               discountPercent: discountPercent,
               voucherCents: voucherCents,
+              voucherNotes: notes,
               invoice: invoice);
           await printReceipt(pdf, settings);
         }
@@ -933,6 +1232,11 @@ class _PosScreenState extends State<PosScreen> {
   /// One "Factuur" button: choose between printing an invoice on the
   /// receipt printer and sending the sale to the invoice program.
   Future<void> _invoiceMenu() async {
+    if (_scanned.isNotEmpty) {
+      _message('Met een gescande cadeaubon reken je af met "Bon" of '
+          '"Geen bon".');
+      return;
+    }
     if (_vouchersBought > 0) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Een cadeaubon kan niet op een factuur. '
@@ -1116,7 +1420,7 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _programCheckout() async {
     if (cart.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
-    if (_voucher > 0) {
+    if (_voucherValue > 0) {
       messenger.showSnackBar(const SnackBar(
           content: Text('Een cadeaubon kan niet op rekening. '
               'Haal eerst de cadeaubon weg.')));
@@ -1285,14 +1589,15 @@ class _PosScreenState extends State<PosScreen> {
       return;
     }
     await SalesLog.markReopened(sale.receiptNo);
-    if (sale.saleId != null) SalesSync.reopened(sale.saleId!);
+    if (sale.saleId != null) await SalesSync.reopened(sale.saleId!);
     if (!mounted) return;
     setState(() {
       cart
         ..clear()
         ..addAll(sale.lines.where((l) => !isDepositLine(l.product)));
       _staffDiscount = sale.discountPercent > 0;
-      _voucher = sale.voucherCents;
+      _voucher = sale.manualVoucherCents;
+      _scanned = sale.scanned;
       if (_sameDay(sale.time, _totalDay)) {
         todayTotal -= sale.totals.total;
       }
@@ -1862,7 +2167,9 @@ class _PosScreenState extends State<PosScreen> {
                 return ListTile(
                   title: Text(l.product.displayName),
                   subtitle: Text(l.product.plu == 0
-              ? lineDetail(l)
+              ? (isGiftVoucher(l.product) && l.product.ean.isNotEmpty
+                  ? 'Pas ..${shortCode(l.product.ean)}'
+                  : lineDetail(l))
               : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
                   trailing: Row(mainAxisSize: MainAxisSize.min, children: [
                     Text('${l.quantity}×'),
@@ -1958,7 +2265,7 @@ class _PosScreenState extends State<PosScreen> {
         ]),
         if (_voucherUsed > 0) ...[
           Row(children: [
-            Text('Cadeaubon ${euro(_voucher)}', style: small),
+            Text('Cadeaubon ${euro(_voucherValue)}', style: small),
             const Spacer(),
             Text(euro(-_voucherUsed), style: small),
           ]),
@@ -1967,8 +2274,8 @@ class _PosScreenState extends State<PosScreen> {
             const Spacer(),
             Text(euro(t.total - _voucherUsed), style: big),
           ]),
-          if (_voucher > t.total)
-            Text('Rest op de cadeaubon: ${euro(_voucher - t.total)}',
+          if (_voucherValue > _voucherUsed)
+            Text('Rest op de cadeaubon: ${euro(_voucherValue - _voucherUsed)}',
                 style: small),
         ],
       ]),
@@ -1985,7 +2292,9 @@ class _PosScreenState extends State<PosScreen> {
         final tile = ListTile(
           title: Text(l.product.displayName),
           subtitle: Text(l.product.plu == 0
-              ? lineDetail(l)
+              ? (isGiftVoucher(l.product) && l.product.ean.isNotEmpty
+                  ? 'Pas ..${shortCode(l.product.ean)}'
+                  : lineDetail(l))
               : 'PLU ${l.product.plu}  ·  ${lineDetail(l)}'),
           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
             IconButton(
@@ -1995,14 +2304,18 @@ class _PosScreenState extends State<PosScreen> {
                   l.quantity--;
                 } else {
                   cart.removeAt(i);
-                  if (cart.isEmpty) _voucher = 0;
+                  if (cart.isEmpty) _clearVouchers();
                 }
               }),
             ),
             Text('${l.quantity}'),
             IconButton(
               icon: const Icon(Icons.add),
-              onPressed: () => setState(() => l.quantity++),
+              // Elke cadeaubon-pas is er maar een.
+              onPressed:
+                  isGiftVoucher(l.product) && l.product.ean.isNotEmpty
+                      ? null
+                      : () => setState(() => l.quantity++),
             ),
             SizedBox(
               width: 90,
@@ -2014,7 +2327,7 @@ class _PosScreenState extends State<PosScreen> {
               icon: const Icon(Icons.delete_outline),
               onPressed: () => setState(() {
                 cart.removeAt(i);
-                if (cart.isEmpty) _voucher = 0;
+                if (cart.isEmpty) _clearVouchers();
               }),
             ),
           ]),
@@ -2125,7 +2438,8 @@ class _PosScreenState extends State<PosScreen> {
               time: DateTime.now(),
               lines: List<CartLine>.of(cart),
               staffDiscount: _staffDiscount,
-              voucherCents: _voucher),
+              voucherCents: _voucher,
+              scanned: _scanned),
       ];
       _held = held;
       cart
@@ -2133,6 +2447,7 @@ class _PosScreenState extends State<PosScreen> {
         ..addAll(resume?.lines ?? const []);
       _staffDiscount = resume?.staffDiscount ?? false;
       _voucher = resume?.voucherCents ?? 0;
+      _scanned = resume?.scanned ?? [];
       _showLastSale = false;
     });
     await saveHeld(_held);
@@ -2143,34 +2458,46 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _voucherMenu() async {
     final choice = await showDialog<String>(
       context: context,
-      builder: (ctx) => SimpleDialog(
-        title: const Text('Cadeaubon'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(ctx, 'buy'),
-            child: const ListTile(
-              leading: Icon(Icons.add),
-              title: Text('Cadeaubon kopen'),
-            ),
-          ),
-          if (cart.isNotEmpty)
+      builder: (ctx) {
+        Widget option(String value, IconData icon, String title,
+                [String? subtitle]) =>
             SimpleDialogOption(
-              onPressed: () => Navigator.pop(ctx, 'redeem'),
+              onPressed: () => Navigator.pop(ctx, value),
               child: ListTile(
-                leading: const Icon(Icons.remove),
-                title: Text(_voucher > 0
-                    ? 'Ingeleverd ${euro(_voucher)} wijzigen'
-                    : 'Cadeaubon inleveren'),
+                leading: Icon(icon),
+                title: Text(title),
+                subtitle: subtitle == null ? null : Text(subtitle),
               ),
-            ),
-        ],
-      ),
+            );
+        return SimpleDialog(
+          title: const Text('Cadeaubon'),
+          children: [
+            option('buy', Icons.add, 'Cadeaubon kopen', 'Scan een nieuwe pas'),
+            if (cart.isNotEmpty) ...[
+              option('redeem', Icons.remove, 'Cadeaubon inleveren',
+                  'Scan de pas van de klant'),
+              option(
+                  'paper',
+                  Icons.edit_note,
+                  _voucher > 0
+                      ? 'Papieren bon ${euro(_voucher)} wijzigen'
+                      : 'Oude papieren bon',
+                  'Bedrag zelf intypen'),
+            ],
+            if (_scanned.isNotEmpty)
+              option('remove', Icons.close, 'Gescande bon weghalen'),
+          ],
+        );
+      },
     );
     if (choice == 'buy') {
-      await _buyVoucher();
+      await _scanVoucher(buying: true);
     } else if (choice == 'redeem') {
+      await _scanVoucher(buying: false);
+    } else if (choice == 'paper') {
       await _redeemVoucher();
     } else {
+      if (choice == 'remove') setState(() => _scanned = []);
       inputFocus.requestFocus();
     }
   }
@@ -2288,7 +2615,8 @@ class _PosScreenState extends State<PosScreen> {
         const SizedBox(height: 8),
         Row(children: [
           _action(Icons.card_giftcard,
-              _voucher > 0 ? 'Bon ${euro(_voucher)}' : 'Cadeaubon', _voucherMenu),
+              _voucherValue > 0 ? 'Bon ${euro(_voucherValue)}' : 'Cadeaubon',
+              _voucherMenu),
           const SizedBox(width: 8),
           _action(Icons.recycling, 'Statiegeld retour',
               () => _addProduct(depositReturnProduct())),
@@ -2309,7 +2637,7 @@ class _PosScreenState extends State<PosScreen> {
                   : () => setState(() {
                         cart.clear();
                         _staffDiscount = false;
-                        _voucher = 0;
+                        _clearVouchers();
                         _showLastSale = false;
                       })),
         ]),
