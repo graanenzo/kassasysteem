@@ -38,6 +38,7 @@ Map<String, dynamic> salePayload({
   required String method,
   required List<CartLine> lines,
   required int discountPercent,
+  int voucherCents = 0,
   String? invoiceNumber,
 }) {
   final t = saleTotals(lines, discountPercent: discountPercent);
@@ -50,6 +51,7 @@ Map<String, dynamic> salePayload({
     'factuurnummer': invoiceNumber,
     'korting_pct': discountPercent,
     'totaal': t.total / 100,
+    'cadeaubon': voucherCents / 100,
     'regels': [
       for (var i = 0; i < lines.length; i++)
         {

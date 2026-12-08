@@ -31,6 +31,9 @@ class _PaidSale {
   final List<CartLine> lines;
   final int discountPercent;
 
+  /// Part paid with a gift voucher, in cents.
+  final int voucherCents;
+
   /// Set when the sale was given as an invoice (factuur).
   final String? invoiceNumber;
 
@@ -46,6 +49,7 @@ class _PaidSale {
     required this.printed,
     required this.lines,
     required this.discountPercent,
+    this.voucherCents = 0,
     this.invoiceNumber,
     this.programCustomer,
     this.saleId,
@@ -90,6 +94,10 @@ class _PosScreenState extends State<PosScreen> {
   /// Staff discount on the whole sale; switched off again after each sale.
   static const staffDiscountPercent = 10;
   bool _staffDiscount = false;
+
+  /// Value of the customer's gift voucher in cents; 0 without voucher.
+  int _voucher = 0;
+  int get _voucherUsed => voucherUsed(_voucher, total);
 
   /// Last paid sale; can be reopened as long as no new customer has a
   /// product in the cart.
@@ -567,6 +575,50 @@ class _PosScreenState extends State<PosScreen> {
     return (grams != null && grams > 0) ? grams : null;
   }
 
+  /// Asks the value of the gift voucher. It is taken off the amount to pay.
+  Future<void> _askVoucher() async {
+    final c = TextEditingController(text: _voucher > 0 ? money(_voucher) : '');
+    // Returns cents; 0 removes the voucher, null cancels.
+    final cents = await showDialog<int>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        scrollable: true,
+        title: Text('Cadeaubon (totaal ${euro(total)})'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(
+            controller: c,
+            keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
+            decoration: const InputDecoration(
+                labelText: 'Bedrag van de bon', prefixText: '€ '),
+            onSubmitted: (v) => Navigator.pop(ctx, parseEuro(v)),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            width: 300,
+            child: NumPad(
+              controller: c,
+              decimal: true,
+              onEnter: () => Navigator.pop(ctx, parseEuro(c.text)),
+              enterLabel: 'Toepassen',
+            ),
+          ),
+        ]),
+        actions: [
+          if (_voucher > 0)
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, 0),
+                child: const Text('Bon weghalen')),
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Annuleren')),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (cents != null) setState(() => _voucher = cents);
+    inputFocus.requestFocus();
+  }
+
   // ---------------------------------------------------------------- checkout
 
   Future<void> _checkout(
@@ -577,6 +629,8 @@ class _PosScreenState extends State<PosScreen> {
     final lines = List<CartLine>.of(cart);
     final sum = total;
     final discountPercent = _discountPercent;
+    // Op rekening: daar wordt geen cadeaubon verrekend.
+    final voucherCents = programCustomer != null ? 0 : _voucherUsed;
     final now = DateTime.now();
     final no = settings.nextReceiptNo;
     settings.nextReceiptNo++;
@@ -595,6 +649,7 @@ class _PosScreenState extends State<PosScreen> {
         method: method,
         lines: lines,
         discountPercent: discountPercent,
+        voucherCents: voucherCents,
         invoiceNumber: invoice?.number));
     await SalesLog.append(
         receiptNo: no,
@@ -606,6 +661,7 @@ class _PosScreenState extends State<PosScreen> {
                 : (printBon ? 'bon' : 'geen bon'),
         lines: lines,
         discountPercent: discountPercent,
+        voucherCents: voucherCents,
         invoiceNumber: invoice?.number);
     if (!_sameDay(now, _totalDay)) {
       _totalDay = now;
@@ -619,12 +675,14 @@ class _PosScreenState extends State<PosScreen> {
           printed: printBon,
           lines: lines,
           discountPercent: discountPercent,
+          voucherCents: voucherCents,
           invoiceNumber: invoice?.number,
           programCustomer: programCustomer,
           saleId: saleId);
       _showLastSale = true;
       cart.clear();
       _staffDiscount = false;
+      _voucher = 0;
       todayTotal += sum;
     });
     if (printBon) {
@@ -639,6 +697,7 @@ class _PosScreenState extends State<PosScreen> {
                 time: now,
                 logo: await loadLogo(),
                 discountPercent: discountPercent,
+                voucherCents: voucherCents,
                 invoice: invoice),
           );
         } else {
@@ -648,6 +707,7 @@ class _PosScreenState extends State<PosScreen> {
               receiptNo: no,
               time: now,
               discountPercent: discountPercent,
+              voucherCents: voucherCents,
               invoice: invoice);
           await printReceipt(pdf, settings);
         }
@@ -845,6 +905,12 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _programCheckout() async {
     if (cart.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
+    if (_voucher > 0) {
+      messenger.showSnackBar(const SnackBar(
+          content: Text('Een cadeaubon kan niet op rekening. '
+              'Haal eerst de cadeaubon weg.')));
+      return;
+    }
     List<InvoiceCustomer> customers;
     try {
       customers = await fetchInvoiceCustomers();
@@ -1015,6 +1081,7 @@ class _PosScreenState extends State<PosScreen> {
         ..clear()
         ..addAll(sale.lines);
       _staffDiscount = sale.discountPercent > 0;
+      _voucher = sale.voucherCents;
       if (_sameDay(sale.time, _totalDay)) {
         todayTotal -= sale.totals.total;
       }
@@ -1698,6 +1765,21 @@ class _PosScreenState extends State<PosScreen> {
               fontWeight: FontWeight.w600)),
           Text(euro(t.total), style: big),
         ]),
+        if (_voucherUsed > 0) ...[
+          Row(children: [
+            Text('Cadeaubon ${euro(_voucher)}', style: small),
+            const Spacer(),
+            Text(euro(-_voucherUsed), style: small),
+          ]),
+          Row(children: [
+            Text('Te betalen', style: big.copyWith(fontSize: 28)),
+            const Spacer(),
+            Text(euro(t.total - _voucherUsed), style: big),
+          ]),
+          if (_voucher > t.total)
+            Text('Rest op de cadeaubon: ${euro(_voucher - t.total)}',
+                style: small),
+        ],
       ]),
     );
   }
@@ -1720,6 +1802,7 @@ class _PosScreenState extends State<PosScreen> {
                   l.quantity--;
                 } else {
                   cart.removeAt(i);
+                  if (cart.isEmpty) _voucher = 0;
                 }
               }),
             ),
@@ -1736,7 +1819,10 @@ class _PosScreenState extends State<PosScreen> {
             ),
             IconButton(
               icon: const Icon(Icons.delete_outline),
-              onPressed: () => setState(() => cart.removeAt(i)),
+              onPressed: () => setState(() {
+                cart.removeAt(i);
+                if (cart.isEmpty) _voucher = 0;
+              }),
             ),
           ]),
         );
@@ -1812,8 +1898,12 @@ class _PosScreenState extends State<PosScreen> {
           Row(children: [
             Text('Betaald', style: theme.textTheme.headlineSmall),
             const Spacer(),
-            Text(euro(shown.total), style: theme.textTheme.headlineMedium),
+            Text(euro(shown.total - paid.voucherCents),
+                style: theme.textTheme.headlineMedium),
           ]),
+        if (paid != null && paid.voucherCents > 0)
+          Text('+ ${euro(paid.voucherCents)} met cadeaubon',
+              textAlign: TextAlign.right),
         const SizedBox(height: 16),
         SizedBox(
           height: 64,
@@ -1863,12 +1953,21 @@ class _PosScreenState extends State<PosScreen> {
                 label: Text('Personeelskorting $staffDiscountPercent%'),
               ),
         const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: cart.isEmpty ? null : _askVoucher,
+          icon: const Icon(Icons.card_giftcard),
+          label: Text(_voucher > 0
+              ? 'Cadeaubon ${euro(_voucher)} (wijzig)'
+              : 'Cadeaubon'),
+        ),
+        const SizedBox(height: 8),
         OutlinedButton(
           onPressed: (cart.isEmpty && paid == null)
               ? null
               : () => setState(() {
                     cart.clear();
                     _staffDiscount = false;
+                    _voucher = 0;
                     _showLastSale = false;
                   }),
           child: const Text('Leegmaken'),

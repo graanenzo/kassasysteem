@@ -167,6 +167,11 @@ SaleTotals saleTotals(List<CartLine> lines, {int discountPercent = 0}) {
   );
 }
 
+/// Part of [total] paid with a gift voucher of [voucher] cents. A voucher is
+/// a means of payment, not a discount: total and VAT stay the same.
+int voucherUsed(int voucher, int total) =>
+    voucher <= 0 || total <= 0 ? 0 : (voucher < total ? voucher : total);
+
 /// Details printed when a sale is given as an invoice (factuur) on the
 /// receipt printer. The number comes from Supabase, so the laptop and the
 /// iPad never use the same one.

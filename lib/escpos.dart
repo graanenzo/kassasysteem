@@ -156,6 +156,7 @@ List<int> buildEscPosReceipt({
   required DateTime time,
   img.Image? logo,
   int discountPercent = 0,
+  int voucherCents = 0,
   InvoiceInfo? invoice,
 }) {
   final p = EscPosBuilder(settings.receiptWidth);
@@ -234,6 +235,12 @@ List<int> buildEscPosReceipt({
   p.row('TOTAAL EUR', money(t.total));
   p.doubleHeight(false);
   p.bold(false);
+  if (voucherCents > 0) {
+    p.row('Cadeaubon', money(-voucherCents));
+    p.bold(true);
+    p.row('Te betalen', money(t.total - voucherCents));
+    p.bold(false);
+  }
   p.divider();
 
   if (invoice == null) {

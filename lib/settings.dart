@@ -105,6 +105,7 @@ class SalesLog {
     required String method,
     required List<CartLine> lines,
     int discountPercent = 0,
+    int voucherCents = 0,
     String? invoiceNumber,
   }) async {
     final t = saleTotals(lines, discountPercent: discountPercent);
@@ -114,6 +115,7 @@ class SalesLog {
       'method': method,
       if (invoiceNumber != null) 'invoice': invoiceNumber,
       'total': t.total,
+      if (voucherCents > 0) 'voucher': voucherCents,
       if (t.discount > 0) ...{
         'subtotal': t.subtotal,
         'discount': t.discount,
