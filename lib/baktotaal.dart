@@ -48,6 +48,22 @@ class BakItem {
 
 const _dir = 'assets/baktotaal';
 
+/// Added after the first version: also put in an already saved list, once.
+const laterBakItems = [
+  BakItem('Bakvorm rond kraft',
+      priceCents: 50, asset: '$_dir/bakvorm_kraft.jpg'),
+];
+
+const _seenFile = 'baktotaal_added.json';
+
+/// [saved] with the [laterBakItems] that are neither in it nor [seen] before
+/// (so a removed product does not come back).
+List<BakItem> withLaterItems(List<BakItem> saved, Set<String> seen) => [
+      ...saved,
+      for (final i in laterBakItems)
+        if (!seen.contains(i.asset) && !saved.any((s) => s.asset == i.asset)) i
+    ];
+
 const defaultBakItems = [
   BakItem('Deegschraper kunststof', asset: '$_dir/deegkaart.jpg'),
   BakItem('Deegsteker RVS', asset: '$_dir/deegsteker_rvs.jpg'),
@@ -58,6 +74,7 @@ const defaultBakItems = [
   BakItem('Cakevorm lang', asset: '$_dir/cakevorm_lang.jpg'),
   BakItem('Speculaasplank pop', asset: '$_dir/speculaasplank_pop.jpg'),
   BakItem('Speculaasplank klein', asset: '$_dir/speculaasplank_klein.jpg'),
+  ...laterBakItems,
 ];
 
 String encodeBakItems(List<BakItem> list) =>
@@ -76,8 +93,21 @@ List<BakItem> decodeBakItems(String? text) {
   }
 }
 
-Future<List<BakItem>> loadBakItems() async =>
-    decodeBakItems(await readText(_file));
+Future<List<BakItem>> loadBakItems() async {
+  final saved = decodeBakItems(await readText(_file));
+  Set<String> seen;
+  try {
+    seen = {...(jsonDecode(await readText(_seenFile) ?? '[]') as List).cast()};
+  } catch (_) {
+    seen = {};
+  }
+  final all = {for (final i in laterBakItems) i.asset!};
+  if (seen.containsAll(all)) return saved;
+  final next = withLaterItems(saved, seen);
+  await saveBakItems(next);
+  await writeText(_seenFile, jsonEncode(all.toList()));
+  return next;
+}
 
 Future<void> saveBakItems(List<BakItem> list) =>
     writeText(_file, encodeBakItems(list));

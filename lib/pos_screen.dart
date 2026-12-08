@@ -1033,17 +1033,23 @@ class _PosScreenState extends State<PosScreen> {
           child: SizedBox(
             height: 64,
             child: FilledButton(
+              style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(horizontal: 6)),
               onPressed: onPressed,
-              child: Text(label,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(fontSize: 20)),
+              // Past de tekst niet, dan wordt hij kleiner.
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(label,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(fontSize: 18, height: 1.2)),
+              ),
             ),
           ),
         );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
       child: Row(children: [
-        button('${sourdough.name}  ${euro(sourdough.priceCents)}',
+        button('${sourdough.name}\n${euro(sourdough.priceCents)}',
             () => _addProduct(sourdough.product)),
         const SizedBox(width: 12),
         button('Gebak', _pastryMenu),
@@ -1071,6 +1077,7 @@ class _PosScreenState extends State<PosScreen> {
   Future<void> _pastryMenu() async {
     // Returns the chosen pastry, or an action.
     Shortcut? toRemove;
+    Shortcut? toEdit;
     var addNew = false;
     final chosen = await showDialog<Shortcut>(
       context: context,
@@ -1084,16 +1091,38 @@ class _PosScreenState extends State<PosScreen> {
               SizedBox(
                 width: 250,
                 height: 76,
-                child: FilledButton(
-                  onPressed: () => Navigator.pop(ctx, s),
-                  onLongPress: () {
-                    toRemove = s;
-                    Navigator.pop(ctx);
-                  },
-                  child: Text('${s.name}\n${euro(s.priceCents)}',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 18)),
-                ),
+                child: Stack(children: [
+                  Positioned.fill(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                          padding:
+                              const EdgeInsets.symmetric(horizontal: 40)),
+                      onPressed: () => Navigator.pop(ctx, s),
+                      onLongPress: () {
+                        toRemove = s;
+                        Navigator.pop(ctx);
+                      },
+                      child: Text('${s.name}\n${euro(s.priceCents)}',
+                          textAlign: TextAlign.center,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 18)),
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    top: 0,
+                    child: IconButton(
+                      tooltip: 'Wijzigen',
+                      icon: const Icon(Icons.edit,
+                          size: 20, color: Colors.white),
+                      onPressed: () {
+                        toEdit = s;
+                        Navigator.pop(ctx);
+                      },
+                    ),
+                  ),
+                ]),
               ),
           ]),
         ),
@@ -1117,6 +1146,8 @@ class _PosScreenState extends State<PosScreen> {
       await _addProduct(chosen.product);
     } else if (toRemove != null) {
       await _removeShortcut(toRemove!);
+    } else if (toEdit != null) {
+      await _newShortcut(toEdit);
     } else if (addNew) {
       await _newShortcut();
     } else {
@@ -1124,10 +1155,13 @@ class _PosScreenState extends State<PosScreen> {
     }
   }
 
-  Future<void> _newShortcut() async {
-    final name = TextEditingController();
-    final price = TextEditingController();
-    var onPrice = false;
+  /// Adds a pastry, or changes [old].
+  Future<void> _newShortcut([Shortcut? old]) async {
+    final name = TextEditingController(text: old?.name ?? '');
+    final price = TextEditingController(
+        text: old == null ? '' : money(old.priceCents));
+    var onPrice = old != null;
+    var remove = false;
     final result = await showDialog<Shortcut>(
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
@@ -1139,7 +1173,7 @@ class _PosScreenState extends State<PosScreen> {
 
         return AlertDialog(
           scrollable: true,
-          title: const Text('Nieuw gebak'),
+          title: Text(old == null ? 'Nieuw gebak' : 'Gebak wijzigen'),
           content: SizedBox(
             width: onPrice ? 400 : 640,
             child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1177,6 +1211,13 @@ class _PosScreenState extends State<PosScreen> {
             ]),
           ),
           actions: [
+            if (old != null)
+              TextButton(
+                  onPressed: () {
+                    remove = true;
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('Verwijderen')),
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
                 child: const Text('Annuleren')),
@@ -1187,8 +1228,14 @@ class _PosScreenState extends State<PosScreen> {
         );
       }),
     );
+    if (remove && old != null && mounted) {
+      await _removeShortcut(old); // asks to confirm
+      return;
+    }
     if (result != null && mounted) {
-      setState(() => _shortcuts = [..._shortcuts, result]);
+      setState(() => _shortcuts = old == null
+          ? [..._shortcuts, result]
+          : [for (final x in _shortcuts) x == old ? result : x]);
       await saveShortcuts(_shortcuts);
     }
     inputFocus.requestFocus();
