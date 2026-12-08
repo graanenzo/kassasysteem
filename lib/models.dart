@@ -125,9 +125,12 @@ int? parseEuro(String s) {
 /// A gift voucher being sold. It can be spent on anything in the shop, so no
 /// VAT is due when it is sold; VAT follows when it is handed in.
 /// [code] is the barcode of the voucher card (kept in [Product.ean]).
-Product giftVoucherProduct(int cents, {String code = ''}) => Product(
+/// [holder] is the name noted when the card was sold.
+Product giftVoucherProduct(int cents, {String code = '', String holder = ''}) =>
+    Product(
     plu: 0,
     ean: code,
+    description: holder,
     name: 'Cadeaubon',
     unit: SaleUnit.piece,
     priceCents: cents,

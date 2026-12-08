@@ -20,6 +20,25 @@ void main() {
     expect(isVoucherCode('98000000000000000000'), isFalse);
   });
 
+  test('overzicht: naam, datum en saldo', () {
+    final v = IssuedVoucher.fromJson({
+      'nummer': '0094',
+      'naam': null,
+      'bedrag_cent': 1000,
+      'saldo_cent': 400,
+      'uitgegeven': '2026-12-08',
+      'geldig_tot': '2028-12-08',
+      'laatst_gebruikt': null,
+    });
+    expect(v.title, 'Zonder naam  (..0094)');
+    expect(v.details(DateTime(2027, 1, 1)),
+        'Geactiveerd 08-12-2026 · geldig t/m 08-12-2028');
+    expect(v.expired(DateTime(2028, 12, 8, 17)), isFalse);
+    expect(v.expired(DateTime(2028, 12, 9)), isTrue);
+    expect(giftVoucherProduct(1000, holder: 'Jan').displayName,
+        'Cadeaubon Jan');
+  });
+
   test('saldo wordt op volgorde gebruikt, de rest blijft staan', () {
     expect(allocateVouchers([1000, 2500], 1750), [1000, 750]);
     expect(allocateVouchers([2500], 1000), [1000]);

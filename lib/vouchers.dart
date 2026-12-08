@@ -90,6 +90,46 @@ class VoucherResult {
   }
 }
 
+String _date(DateTime d) =>
+    '${d.day.toString().padLeft(2, '0')}-'
+    '${d.month.toString().padLeft(2, '0')}-${d.year}';
+
+/// One issued voucher in the overview.
+class IssuedVoucher {
+  final String number; // last four digits
+  final String name;
+  final int amountCents;
+  final int balanceCents;
+  final DateTime issued;
+  final DateTime validUntil;
+  final DateTime? lastUsed;
+
+  IssuedVoucher.fromJson(Map<String, dynamic> j)
+      : number = j['nummer'] as String,
+        name = (j['naam'] ?? '') as String,
+        amountCents = j['bedrag_cent'] as int,
+        balanceCents = j['saldo_cent'] as int,
+        issued = DateTime.parse(j['uitgegeven'] as String),
+        validUntil = DateTime.parse(j['geldig_tot'] as String),
+        lastUsed = j['laatst_gebruikt'] == null
+            ? null
+            : DateTime.parse(j['laatst_gebruikt'] as String);
+
+  bool expired(DateTime now) =>
+      validUntil.isBefore(DateTime(now.year, now.month, now.day));
+
+  String get title =>
+      '${name.isEmpty ? 'Zonder naam' : name}  (..$number)';
+
+  String details(DateTime now) => [
+        'Geactiveerd ${_date(issued)}',
+        expired(now)
+            ? 'verlopen op ${_date(validUntil)}'
+            : 'geldig t/m ${_date(validUntil)}',
+        if (lastUsed != null) 'laatst gebruikt ${_date(lastUsed!)}',
+      ].join(' · ');
+}
+
 /// A message for the cashier.
 class VoucherException implements Exception {
   final String message;
@@ -163,15 +203,31 @@ class VoucherApi {
         until == null ? null : DateTime.parse(until));
   }
 
+  /// All issued vouchers, newest first.
+  static Future<List<IssuedVoucher>> overview() async {
+    final j = await _rpc(
+        'cadeaubon_overzicht', {'p_sleutel': await _storedKey()}) as List;
+    return [
+      for (final e in j)
+        IssuedVoucher.fromJson(Map<String, dynamic>.from(e as Map))
+    ];
+  }
+
   /// Activates the [bought] vouchers and takes the amounts off the
   /// [redeemed] ones, all or nothing.
   static Future<List<VoucherResult>> book({
     required String saleId,
     required Map<String, int> bought,
     required Map<String, int> redeemed,
+    Map<String, String> names = const {},
   }) async {
     List<Map<String, dynamic>> list(Map<String, int> m) => [
-          for (final e in m.entries) {'code': e.key, 'bedrag_cent': e.value}
+          for (final e in m.entries)
+            {
+              'code': e.key,
+              'bedrag_cent': e.value,
+              if (names[e.key] != null) 'naam': names[e.key],
+            }
         ];
     final key = await _storedKey();
     final j = await _rpc('cadeaubon_boeken', {
