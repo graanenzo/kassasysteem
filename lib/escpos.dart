@@ -157,6 +157,7 @@ List<int> buildEscPosReceipt({
   img.Image? logo,
   int discountPercent = 0,
   int voucherCents = 0,
+  List<String> voucherNotes = const [],
   InvoiceInfo? invoice,
 }) {
   final p = EscPosBuilder(settings.receiptWidth);
@@ -240,6 +241,11 @@ List<int> buildEscPosReceipt({
     p.bold(true);
     p.row('Te betalen', money(t.total - voucherCents));
     p.bold(false);
+  }
+  for (final note in voucherNotes) {
+    for (final line in note.split('\n')) {
+      p.text(line);
+    }
   }
   p.divider();
 

@@ -31,6 +31,7 @@ Future<Uint8List> buildReceipt({
   required DateTime time,
   int discountPercent = 0,
   int voucherCents = 0,
+  List<String> voucherNotes = const [],
   InvoiceInfo? invoice,
 }) async {
   // Courier is built in (no internet needed). Built-in PDF fonts cannot
@@ -118,6 +119,8 @@ Future<Uint8List> buildReceipt({
           row('Te betalen', money(t.total - voucherCents),
               pw.TextStyle(font: bold, fontSize: 9)),
         ],
+        for (final note in voucherNotes)
+          pw.Text(note, style: const pw.TextStyle(fontSize: 8)),
         divider(),
         if (invoice == null)
           for (final e in t.vatByRate.entries)
