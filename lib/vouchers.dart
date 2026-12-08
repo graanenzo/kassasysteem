@@ -1,6 +1,6 @@
 /// Gift vouchers with a barcode. The balance lives in the database, so every
-/// till sees the same. Only a logged-in member of staff can read or change
-/// it; the till logs in once per device with a dashboard account.
+/// till sees the same. A till may only read or change it with the secret key
+/// barcode, scanned once per device. The key is never in this code.
 library;
 
 import 'dart:convert';
@@ -12,7 +12,10 @@ import 'storage.dart';
 
 const _url = 'https://gxlbqxdloucaisnxmpky.supabase.co';
 const _key = 'sb_publishable_1GtIrj9YZq1nuI206Fztfg_cod8_0e1';
-const _loginFile = 'voucher_login.json';
+const _keyFile = 'voucher_key.json';
+
+/// The key barcode: 20 digits starting with 98.
+bool isKeyCode(String code) => RegExp(r'^98\d{18}$').hasMatch(code);
 
 /// Voucher barcodes: 13 digits, starting with 99, with an EAN-13 check digit.
 bool isVoucherCode(String code) {
@@ -95,22 +98,30 @@ class VoucherException implements Exception {
   String toString() => message;
 }
 
-/// Thrown when this device has to log in (again).
-class VoucherLoginNeeded implements Exception {}
+/// Thrown when this device has no valid key barcode (yet).
+class VoucherKeyNeeded implements Exception {}
 
 class VoucherApi {
-  static String? _token;
-  static DateTime _tokenUntil = DateTime.fromMillisecondsSinceEpoch(0);
-
-  static Future<http.Response> _post(String path, Map<String, dynamic> body,
-      {String? token}) async {
+  static Future<String> _storedKey() async {
     try {
-      return await http
+      final j = jsonDecode(await readText(_keyFile) ?? '{}') as Map;
+      final key = j['key'] as String?;
+      if (key != null) return key;
+    } catch (_) {
+      // Unreadable: scan the key again.
+    }
+    throw VoucherKeyNeeded();
+  }
+
+  static Future<dynamic> _rpc(String name, Map<String, dynamic> body) async {
+    http.Response res;
+    try {
+      res = await http
           .post(
-            Uri.parse('$_url$path'),
+            Uri.parse('$_url/rest/v1/rpc/$name'),
             headers: {
               'apikey': _key,
-              if (token != null) 'Authorization': 'Bearer $token',
+              'Authorization': 'Bearer $_key',
               'Content-Type': 'application/json',
             },
             body: jsonEncode(body),
@@ -118,60 +129,6 @@ class VoucherApi {
           .timeout(const Duration(seconds: 15));
     } catch (_) {
       throw VoucherException('Geen verbinding met de database');
-    }
-  }
-
-  static Future<void> _keep(http.Response res) async {
-    final j = jsonDecode(res.body) as Map<String, dynamic>;
-    _token = j['access_token'] as String;
-    _tokenUntil = DateTime.now()
-        .add(Duration(seconds: ((j['expires_in'] ?? 3600) as int) - 60));
-    // Only the refresh token is stored, never the password.
-    await writeText(
-        _loginFile, jsonEncode({'refresh_token': j['refresh_token']}));
-  }
-
-  /// Logs in with the user name (or e-mail address) of the dashboard.
-  static Future<void> login(String user, String password) async {
-    final u = user.trim().toLowerCase();
-    final res = await _post('/auth/v1/token?grant_type=password', {
-      'email': u.contains('@') ? u : 'medewerker+$u@graanenzo.nl',
-      'password': password,
-    });
-    if (res.statusCode != 200) {
-      throw VoucherException('Inlognaam of wachtwoord klopt niet');
-    }
-    await _keep(res);
-  }
-
-  static Future<String> _accessToken() async {
-    if (_token != null && DateTime.now().isBefore(_tokenUntil)) return _token!;
-    final text = await readText(_loginFile);
-    String? refresh;
-    try {
-      refresh = (jsonDecode(text ?? '{}') as Map)['refresh_token'] as String?;
-    } catch (_) {
-      refresh = null;
-    }
-    if (refresh == null) throw VoucherLoginNeeded();
-    final res = await _post(
-        '/auth/v1/token?grant_type=refresh_token', {'refresh_token': refresh});
-    if (res.statusCode == 400 || res.statusCode == 401) {
-      throw VoucherLoginNeeded();
-    }
-    if (res.statusCode != 200) {
-      throw VoucherException('Database niet bereikbaar (${res.statusCode})');
-    }
-    await _keep(res);
-    return _token!;
-  }
-
-  static Future<dynamic> _rpc(String name, Map<String, dynamic> body) async {
-    final token = await _accessToken();
-    final res = await _post('/rest/v1/rpc/$name', body, token: token);
-    if (res.statusCode == 401) {
-      _token = null;
-      throw VoucherLoginNeeded();
     }
     final text = utf8.decode(res.bodyBytes);
     if (res.statusCode != 200) {
@@ -181,13 +138,25 @@ class VoucherApi {
       } catch (_) {
         message = null;
       }
+      if (message == 'GEEN_TOEGANG') throw VoucherKeyNeeded();
       throw VoucherException(message ?? 'Mislukt (${res.statusCode})');
     }
     return jsonDecode(text);
   }
 
+  /// Checks the scanned key barcode and keeps it on this device.
+  static Future<void> saveKey(String key) async {
+    try {
+      await _rpc('cadeaubon_status', {'p_code': '', 'p_sleutel': key});
+    } on VoucherKeyNeeded {
+      throw VoucherException('Deze sleutelbarcode is niet (meer) geldig');
+    }
+    await writeText(_keyFile, jsonEncode({'key': key}));
+  }
+
   static Future<VoucherStatus> status(String code) async {
-    final j = await _rpc('cadeaubon_status', {'p_code': code})
+    final j = await _rpc('cadeaubon_status',
+            {'p_code': code, 'p_sleutel': await _storedKey()})
         as Map<String, dynamic>;
     final until = j['geldig_tot'] as String?;
     return VoucherStatus(j['status'] as String, (j['saldo_cent'] ?? 0) as int,
@@ -204,8 +173,10 @@ class VoucherApi {
     List<Map<String, dynamic>> list(Map<String, int> m) => [
           for (final e in m.entries) {'code': e.key, 'bedrag_cent': e.value}
         ];
+    final key = await _storedKey();
     final j = await _rpc('cadeaubon_boeken', {
       'p': {
+        'sleutel': key,
         'verkoop_id': saleId,
         'kopen': list(bought),
         'inleveren': list(redeemed),

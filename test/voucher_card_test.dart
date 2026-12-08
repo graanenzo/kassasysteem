@@ -13,6 +13,13 @@ void main() {
     expect(isVoucherCode('99123'), isFalse);
   });
 
+  test('sleutelbarcode: 98 en 20 cijfers', () {
+    expect(isKeyCode('98000000000000000000'), isTrue);
+    expect(isKeyCode('9800000000000'), isFalse);
+    expect(isKeyCode('99000000000000000000'), isFalse);
+    expect(isVoucherCode('98000000000000000000'), isFalse);
+  });
+
   test('saldo wordt op volgorde gebruikt, de rest blijft staan', () {
     expect(allocateVouchers([1000, 2500], 1750), [1000, 750]);
     expect(allocateVouchers([2500], 1000), [1000]);
