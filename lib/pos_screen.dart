@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:printing/printing.dart';
 
+import 'baktotaal_menu.dart';
 import 'barcode_listener.dart';
 import 'escpos.dart';
 import 'held.dart';
@@ -1047,9 +1048,22 @@ class _PosScreenState extends State<PosScreen> {
         const SizedBox(width: 12),
         button('Gebak', _pastryMenu),
         const SizedBox(width: 12),
+        button('Baktotaal', _baktotaalMenu),
+        const SizedBox(width: 12),
         button('+ Eigen product', () => _addOwnProduct()),
       ]),
     );
+  }
+
+  /// Baking supplies with photos.
+  Future<void> _baktotaalMenu() async {
+    final product = await showBaktotaalMenu(context);
+    if (!mounted) return;
+    if (product != null) {
+      await _addProduct(product);
+    } else {
+      inputFocus.requestFocus();
+    }
   }
 
   /// Choose a pastry. Tap adds it to the cart, long press removes it from
