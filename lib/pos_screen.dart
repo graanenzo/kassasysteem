@@ -434,6 +434,18 @@ class _PosScreenState extends State<PosScreen> {
     inputFocus.requestFocus();
   }
 
+  /// Sells an in-store sticker whose PLU is not in the list, once, at the
+  /// price in the barcode. Nothing is saved: the PLU must be fixed in the
+  /// sticker app.
+  Future<void> _sellUnknownSticker(String code) async {
+    await _addProduct(Product(
+        plu: 0,
+        name: 'Onbekende sticker',
+        description: 'PLU ${stickerPlu(code)}',
+        unit: SaleUnit.piece,
+        priceCents: stickerValue(code)));
+  }
+
   /// Adds a product that is not in the PLU list. With "save" checked it is
   /// remembered (with its barcode, if given) for next time.
   Future<void> _addOwnProduct({String? ean, bool newProduct = false}) async {
@@ -451,7 +463,9 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
         final cents = parseEuro(price.text);
-        final valid = cents != null && cents > 0;
+        // An in-store sticker belongs in the sticker app: never save it here.
+        final sticker = isStoreSticker(code.text);
+        final valid = cents != null && cents > 0 && !(newProduct && sticker);
         Product build() => Product(
               plu: store.nextCustomPlu(),
               name: name.text.trim().isEmpty ? 'Diversen' : name.text.trim(),
@@ -532,13 +546,15 @@ class _PosScreenState extends State<PosScreen> {
               const SizedBox(height: 8),
               CheckboxListTile(
                 contentPadding: EdgeInsets.zero,
-                value: save,
-                onChanged: (v) => setD(() => save = v ?? false),
+                value: save && !sticker,
+                onChanged: sticker ? null : (v) => setD(() => save = v ?? false),
                 title: const Text('Bewaren in productlijst'),
-                subtitle: const Text(
-                    'Dan wordt hij de volgende keer herkend bij scannen'),
+                subtitle: Text(sticker
+                    ? 'Dit is een eigen sticker (PLU ${stickerPlu(code.text)}). '
+                        'Die voeg je toe of verbeter je in de label-app, niet in de kassa.'
+                    : 'Dan wordt hij de volgende keer herkend bij scannen'),
               ),
-              if (save)
+              if (save && !sticker)
                 CheckboxListTile(
                   contentPadding: EdgeInsets.zero,
                   value: odin,
@@ -565,7 +581,7 @@ class _PosScreenState extends State<PosScreen> {
       inputFocus.requestFocus();
       return;
     }
-    if (save) {
+    if (save && !isStoreSticker(result.ean)) {
       // Meteen in de database, zodat hij op alle kassa's bekend is.
       final saved = await store.addToDatabase(result,
           till: kIsWeb ? 'iPad (web)' : 'laptop', odin: odin);
@@ -2211,18 +2227,41 @@ class _PosScreenState extends State<PosScreen> {
                                             fontSize: 24,
                                             fontWeight: FontWeight.bold)),
                                     Text(
-                                        'Code $_errorCode staat niet in de '
-                                        'PLU-lijst. Scan opnieuw, zoek het '
-                                        'product op of voeg het toe. '
-                                        'Tik hier om te sluiten.',
+                                        isStoreSticker(_errorRaw ?? '')
+                                            ? 'Eigen sticker met PLU '
+                                                '${stickerPlu(_errorRaw!)} staat niet in de '
+                                                'label-app. Verkoop hem eenmalig voor de '
+                                                'stickerprijs en zet de PLU daarna goed in '
+                                                'de label-app. Tik hier om te sluiten.'
+                                            : 'Code $_errorCode staat niet in de '
+                                                'PLU-lijst. Scan opnieuw, zoek het '
+                                                'product op of voeg het toe. '
+                                                'Tik hier om te sluiten.',
                                         style: const TextStyle(
                                             color: Colors.white,
                                             fontSize: 16)),
                                   ],
                                 ),
                               ),
-                              if (RegExp(r'^\d+$')
-                                  .hasMatch(_errorRaw ?? ''))
+                              if (isStoreSticker(_errorRaw ?? '') &&
+                                  stickerValue(_errorRaw!) > 0)
+                                FilledButton.icon(
+                                  style: FilledButton.styleFrom(
+                                      backgroundColor: Colors.white,
+                                      foregroundColor: Colors.red.shade700,
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 20, vertical: 16),
+                                      textStyle: const TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.bold)),
+                                  onPressed: () =>
+                                      _sellUnknownSticker(_errorRaw!),
+                                  icon: const Icon(Icons.add),
+                                  label: Text('Eenmalig verkopen '
+                                      '${euro(stickerValue(_errorRaw!))}'),
+                                )
+                              else if (!isStoreSticker(_errorRaw ?? '') &&
+                                  RegExp(r'^\d+$').hasMatch(_errorRaw ?? ''))
                                 FilledButton.icon(
                                   style: FilledButton.styleFrom(
                                       backgroundColor: Colors.white,
