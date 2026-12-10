@@ -178,6 +178,9 @@ class ProductStore {
     if (custom.isEmpty) return;
     final left = <Product>[];
     for (final c in custom) {
+      // In-store stickers are not saved as products any more (older versions
+      // did); drop them instead of sending them.
+      if (isStoreSticker(c.ean)) continue;
       try {
         await addArticle(
             name: c.displayName,
@@ -295,3 +298,18 @@ ScanResult? resolveScan(String code, ProductStore store) {
   }
   return null;
 }
+
+/// In-store sticker (sticker app or scale): 13 digits starting with "2".
+/// Its PLU belongs in the sticker app; such a code is never saved as a
+/// product added at the till, otherwise a wrong PLU in the sticker app stays
+/// hidden behind a loose duplicate.
+bool isStoreSticker(String code) =>
+    RegExp(r'^2\d{12}$').hasMatch(code.replaceAll(RegExp(r'\D'), ''));
+
+/// PLU in an in-store sticker.
+int stickerPlu(String code) =>
+    int.parse(code.replaceAll(RegExp(r'\D'), '').substring(2, 7));
+
+/// Value in an in-store sticker: the price in cents on sticker-app labels.
+int stickerValue(String code) =>
+    int.parse(code.replaceAll(RegExp(r'\D'), '').substring(7, 12));

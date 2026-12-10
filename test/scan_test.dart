@@ -59,4 +59,13 @@ void main() {
     expect(money(1520), '15,20');
     expect(parseEuro('50,5'), 5050);
   });
+
+  test('in-store stickers are recognised, manufacturer codes not', () {
+    expect(isStoreSticker('2001115002604'), isTrue);
+    expect(stickerPlu('2001115002604'), 1115);
+    expect(stickerValue('2001115002604'), 260);
+    expect(isStoreSticker('8719689079796'), isFalse);
+    expect(isStoreSticker('20011150026'), isFalse);
+    expect(isStoreSticker(''), isFalse);
+  });
 }
