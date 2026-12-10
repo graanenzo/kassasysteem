@@ -9,6 +9,12 @@ import 'storage.dart';
 /// Address of the shop's Epson receipt printer, used when none is set.
 const defaultPrinterIp = '192.168.15.82';
 
+const printerImpact = 'tm-u220';
+const printerThermal = 'tm-m30iii';
+
+/// Default characters per line: 76 mm impact paper vs 80 mm thermal paper.
+int defaultReceiptWidth(String model) => model == printerThermal ? 48 : 33;
+
 class Settings {
   String shopName;
   String address; // multiple lines allowed
@@ -22,6 +28,12 @@ class Settings {
 
   /// Characters per line on the receipt printer.
   int receiptWidth;
+
+  /// Receipt printer type: [printerImpact] (TM-U220, ASCII only, coarse
+  /// logo) or [printerThermal] (TM-m30III: sharp logo, euro sign and
+  /// accented letters).
+  String printerModel;
+  bool get thermalPrinter => printerModel == printerThermal;
   int nextReceiptNo;
 
   // Printed on an invoice (factuur) from the receipt printer.
@@ -40,6 +52,7 @@ class Settings {
     this.printerName,
     this.printerIp = defaultPrinterIp,
     this.receiptWidth = 33,
+    this.printerModel = printerImpact,
     this.nextReceiptNo = 1,
     this.invoiceName = 'Graan & Zo B.V.',
     this.invoiceAddress = 'Oosteinde 7\n2969 AS Oud-Alblas',
@@ -57,6 +70,7 @@ class Settings {
         'printerName': printerName,
         'printerIp': printerIp,
         'receiptWidth': receiptWidth,
+        'printerModel': printerModel,
         'nextReceiptNo': nextReceiptNo,
         'invoiceName': invoiceName,
         'invoiceAddress': invoiceAddress,
@@ -76,6 +90,7 @@ class Settings {
             ? j['printerIp'] as String
             : defaultPrinterIp,
         receiptWidth: (j['receiptWidth'] ?? 33) as int,
+        printerModel: (j['printerModel'] ?? printerImpact) as String,
         nextReceiptNo: (j['nextReceiptNo'] ?? 1) as int,
         invoiceName: (j['invoiceName'] ?? 'Graan & Zo B.V.') as String,
         invoiceAddress:

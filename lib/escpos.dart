@@ -1,6 +1,6 @@
 /// Prints receipts directly on an Epson network receipt printer (ESC/POS,
-/// raw TCP port 9100). Made for the Epson TM-U220 (impact, 76 mm paper),
-/// works on most Epson TM printers.
+/// raw TCP port 9100). Supports the Epson TM-U220 (impact, 76 mm paper)
+/// and the TM-m30III (thermal, 80 mm paper); works on most Epson TM printers.
 library;
 
 import 'dart:typed_data';
@@ -20,10 +20,43 @@ const _gs = 0x1D;
 
 class EscPosBuilder {
   final int width;
+
+  /// Thermal printer (TM-m30III): raster logo at full resolution and text
+  /// in code page PC858, which has the euro sign and accented letters.
+  final bool thermal;
   final _bytes = <int>[];
 
-  EscPosBuilder(this.width) {
+  EscPosBuilder(this.width, {this.thermal = false}) {
     _bytes.addAll([_esc, 0x40]); // initialize
+    if (thermal) _bytes.addAll([_esc, 0x74, 19]); // code page PC858
+  }
+
+  /// Unicode -> PC858 for the characters that occur on receipts.
+  static const _pc858 = {
+    'Ç': 0x80, 'ü': 0x81, 'é': 0x82, 'â': 0x83, 'ä': 0x84, 'à': 0x85,
+    'å': 0x86, 'ç': 0x87, 'ê': 0x88, 'ë': 0x89, 'è': 0x8A, 'ï': 0x8B,
+    'î': 0x8C, 'ì': 0x8D, 'Ä': 0x8E, 'Å': 0x8F, 'É': 0x90, 'ô': 0x93,
+    'ö': 0x94, 'ò': 0x95, 'û': 0x96, 'ù': 0x97, 'Ö': 0x99, 'Ü': 0x9A,
+    'á': 0xA0, 'í': 0xA1, 'ó': 0xA2, 'ú': 0xA3, 'ñ': 0xA4, 'Ñ': 0xA5,
+    'Á': 0xB5, 'Â': 0xB6, 'À': 0xB7, 'ã': 0xC6, 'Ã': 0xC7, '€': 0xD5,
+    'Ê': 0xD2, 'Ë': 0xD3, 'È': 0xD4, 'Í': 0xD6, 'Î': 0xD7, 'Ï': 0xD8,
+    'Ó': 0xE0, 'ß': 0xE1, 'Ô': 0xE2, 'Ò': 0xE3, 'õ': 0xE4, 'Õ': 0xE5,
+    'Ú': 0xE9, 'Û': 0xEA, 'Ù': 0xEB,
+  };
+
+  /// Encodes [s] for a thermal printer in PC858; characters it does not
+  /// have fall back to the ASCII transliteration.
+  static List<int> pc858(String s) {
+    final out = <int>[];
+    for (final ch in s.split('')) {
+      final c = _pc858[ch];
+      if (c != null) {
+        out.add(c);
+      } else {
+        out.addAll(ascii(ch).codeUnits);
+      }
+    }
+    return out;
   }
 
   /// Impact printers have no reliable accented characters / euro sign
@@ -54,7 +87,8 @@ class EscPosBuilder {
     return b.toString();
   }
 
-  void _write(String s) => _bytes.addAll(ascii(s).codeUnits);
+  void _write(String s) =>
+      _bytes.addAll(thermal ? pc858(s) : ascii(s).codeUnits);
 
   void align(int a) => _bytes.addAll([_esc, 0x61, a]); // 0 left, 1 center
   void bold(bool on) => _bytes.addAll([_esc, 0x45, on ? 1 : 0]);
@@ -85,6 +119,7 @@ class EscPosBuilder {
   /// twice the horizontal resolution, so the image is squashed vertically
   /// by half to keep its proportions.
   void image(img.Image src, {int maxDots = 180}) {
+    if (thermal) return _raster(src);
     final w = (src.width * 2).clamp(8, maxDots);
     final rows = (src.height * w / src.width / 2).round().clamp(1, 400);
     final r = img.copyResize(src,
@@ -113,6 +148,35 @@ class EscPosBuilder {
       _bytes.add(0x0A);
     }
     _bytes.addAll([_esc, 0x32]); // default line spacing
+  }
+
+  /// Prints [src] as a raster image (GS v 0) at the thermal printer's
+  /// full 203 dpi, so the logo keeps its proportions and detail. 80 mm
+  /// paper is 576 dots wide; the logo is capped at [maxDots].
+  void _raster(img.Image src, {int maxDots = 384}) {
+    var w = src.width.clamp(8, maxDots);
+    w = (w + 7) ~/ 8 * 8; // whole bytes per row
+    final h = (src.height * w / src.width).round().clamp(1, 1200);
+    final r = img.copyResize(src,
+        width: w, height: h, interpolation: img.Interpolation.average);
+    final bytesPerRow = w ~/ 8;
+    _bytes.addAll([
+      _gs, 0x76, 0x30, 0, //
+      bytesPerRow & 0xFF, bytesPerRow >> 8, h & 0xFF, h >> 8,
+    ]);
+    for (var y = 0; y < h; y++) {
+      for (var xb = 0; xb < bytesPerRow; xb++) {
+        var b = 0;
+        for (var bit = 0; bit < 8; bit++) {
+          final p = r.getPixel(xb * 8 + bit, y);
+          final lum = 0.299 * p.rNormalized +
+              0.587 * p.gNormalized +
+              0.114 * p.bNormalized;
+          if (p.aNormalized > 0.5 && lum < 0.8) b |= 0x80 >> bit;
+        }
+        _bytes.add(b);
+      }
+    }
   }
 
   void divider() => text('-' * width);
@@ -160,7 +224,8 @@ List<int> buildEscPosReceipt({
   List<String> voucherNotes = const [],
   InvoiceInfo? invoice,
 }) {
-  final p = EscPosBuilder(settings.receiptWidth);
+  final p = EscPosBuilder(settings.receiptWidth,
+      thermal: settings.thermalPrinter);
   final t = saleTotals(lines, discountPercent: discountPercent);
 
   p.align(1);
@@ -272,7 +337,8 @@ List<int> buildEscPosReceipt({
 }
 
 List<int> buildEscPosTest(Settings settings, {img.Image? logo}) {
-  final p = EscPosBuilder(settings.receiptWidth);
+  final p = EscPosBuilder(settings.receiptWidth,
+      thermal: settings.thermalPrinter);
   p.align(1);
   if (logo != null) p.image(logo);
   p.bold(true);

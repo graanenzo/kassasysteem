@@ -37,6 +37,46 @@ void main() {
     expect(bands, 6);
   });
 
+  test('thermal: logo becomes one GS v 0 raster image', () {
+    final logo = img.Image(width: 100, height: 50);
+    img.fill(logo, color: img.ColorRgb8(0, 0, 0));
+    final bytes = (EscPosBuilder(48, thermal: true)..image(logo)).bytes;
+    final i = String.fromCharCodes(bytes).indexOf('\x1Dv0');
+    expect(i, greaterThan(0));
+    // 100 dots -> 104 (13 bytes per row), 52 rows, all black
+    expect(bytes.sublist(i + 3, i + 8), [0, 13, 0, 52, 0]);
+    expect(bytes.length, i + 8 + 13 * 52);
+    expect(bytes.sublist(i + 8).every((b) => b == 0xFF), isTrue);
+  });
+
+  test('thermal: euro sign and accents in PC858', () {
+    expect(EscPosBuilder.pc858('€ é ë'), [0xD5, 0x20, 0x82, 0x20, 0x89]);
+    final bytes = (EscPosBuilder(48, thermal: true)..text('Crème €')).bytes;
+    expect(bytes.sublist(0, 5), [0x1B, 0x40, 0x1B, 0x74, 19]);
+    expect(bytes, containsAllInOrder([0x43, 0x72, 0x8A, 0x6D, 0x65, 0x20, 0xD5]));
+  });
+
+  test('thermal receipt from settings', () {
+    const p = Product(
+        plu: 4, name: 'Crème', unit: SaleUnit.piece, priceCents: 100);
+    final bytes = buildEscPosReceipt(
+      settings: Settings(printerModel: printerThermal, receiptWidth: 48),
+      lines: [CartLine(product: p, unitPriceCents: 100)],
+      receiptNo: 1,
+      time: DateTime(2026, 12, 10, 12, 0),
+    );
+    expect(bytes.sublist(2, 5), [0x1B, 0x74, 19]);
+    expect(bytes, contains(0x8A)); // è
+    expect(bytes.sublist(bytes.length - 4), [0x1D, 0x56, 0x42, 0x00]);
+  });
+
+  test('printer model survives save/load and old settings stay impact', () {
+    final s = Settings(printerModel: printerThermal);
+    expect(Settings.fromJson(s.toJson()).thermalPrinter, isTrue);
+    expect(Settings.fromJson({}).printerModel, printerImpact);
+    expect(defaultReceiptWidth(printerThermal), 48);
+  });
+
   test('staff discount on receipt and VAT over discounted amount', () {
     const a = Product(
         plu: 1, name: 'Granola', unit: SaleUnit.piece, priceCents: 265);
