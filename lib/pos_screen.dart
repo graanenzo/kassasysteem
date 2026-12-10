@@ -1898,6 +1898,7 @@ class _PosScreenState extends State<PosScreen> {
     final width =
         TextEditingController(text: settings.receiptWidth.toString());
     String testStatus = '';
+    var printerModel = settings.printerModel;
     var hasLogo = await readBytes('logo.png') != null;
     if (!mounted) return;
     String? printerUrl = settings.printerUrl;
@@ -1980,6 +1981,26 @@ class _PosScreenState extends State<PosScreen> {
                 ),
               ),
               const SizedBox(height: 16),
+              DropdownButtonFormField<String>(
+                value: printerModel,
+                decoration: const InputDecoration(labelText: 'Bonprinter'),
+                items: const [
+                  DropdownMenuItem(
+                      value: printerThermal,
+                      child: Text('Epson TM-m30III (thermisch, 80 mm)')),
+                  DropdownMenuItem(
+                      value: printerImpact,
+                      child: Text('Epson TM-U220 (naald, 76 mm)')),
+                ],
+                onChanged: (v) {
+                  if (v == null) return;
+                  setD(() {
+                    printerModel = v;
+                    width.text = defaultReceiptWidth(v).toString();
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
               Row(children: [
                 Expanded(
                   flex: 3,
@@ -2006,8 +2027,9 @@ class _PosScreenState extends State<PosScreen> {
                   onPressed: () async {
                     final t = Settings(
                       shopName: name.text.trim(),
-                      receiptWidth:
-                          int.tryParse(width.text.trim()) ?? 33,
+                      receiptWidth: int.tryParse(width.text.trim()) ??
+                          defaultReceiptWidth(printerModel),
+                      printerModel: printerModel,
                     );
                     setD(() => testStatus = 'Bezig...');
                     try {
@@ -2117,7 +2139,9 @@ class _PosScreenState extends State<PosScreen> {
       ..printerUrl = printerUrl
       ..printerName = printerName
       ..printerIp = ip.text.trim()
-      ..receiptWidth = int.tryParse(width.text.trim()) ?? 33
+      ..receiptWidth = int.tryParse(width.text.trim()) ??
+          defaultReceiptWidth(printerModel)
+      ..printerModel = printerModel
       ..invoiceName = invName.text.trim()
       ..invoiceAddress = invAddr.text.trim()
       ..vatNumber = invVat.text.trim()
