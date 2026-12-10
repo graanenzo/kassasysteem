@@ -1887,6 +1887,7 @@ class _PosScreenState extends State<PosScreen> {
     final name = TextEditingController(text: settings.shopName);
     final addr = TextEditingController(text: settings.address);
     final foot = TextEditingController(text: settings.footer);
+    final hours = TextEditingController(text: settings.openingHours);
     final ip = TextEditingController(text: settings.printerIp);
     final invName = TextEditingController(text: settings.invoiceName);
     final invAddr = TextEditingController(text: settings.invoiceAddress);
@@ -1921,6 +1922,11 @@ class _PosScreenState extends State<PosScreen> {
                   maxLines: 3,
                   decoration: const InputDecoration(
                       labelText: 'Adres / KvK / telefoon (op de bon)')),
+              TextField(
+                  controller: hours,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                      labelText: 'Openingstijden (onderaan de bon)')),
               TextField(
                   controller: foot,
                   decoration:
@@ -2136,6 +2142,7 @@ class _PosScreenState extends State<PosScreen> {
       ..shopName = name.text.trim()
       ..address = addr.text
       ..footer = foot.text
+      ..openingHours = hours.text
       ..printerUrl = printerUrl
       ..printerName = printerName
       ..printerIp = ip.text.trim()

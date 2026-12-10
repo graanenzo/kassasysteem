@@ -135,6 +135,11 @@ Future<Uint8List> buildReceipt({
               'o.v.v. ${invoice.number}.',
               style: s),
         pw.SizedBox(height: 6),
+        if (settings.openingHours.trim().isNotEmpty) ...[
+          pw.Text(settings.openingHours.trim(),
+              style: s, textAlign: pw.TextAlign.center),
+          pw.SizedBox(height: 6),
+        ],
         if (settings.footer.trim().isNotEmpty)
           pw.Text(settings.footer.trim(),
               style: s, textAlign: pw.TextAlign.center),

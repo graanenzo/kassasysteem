@@ -9,6 +9,12 @@ import 'storage.dart';
 /// Address of the shop's Epson receipt printer, used when none is set.
 const defaultPrinterIp = '192.168.15.82';
 
+/// Shop address and opening hours, filled in once for settings saved
+/// before these defaults existed.
+const defaultShopAddress = 'Oosteinde 7\n2969 AS Oud-Alblas';
+const defaultOpeningHours =
+    'Openingstijden\ndi t/m vr 10:00 - 17:00\nza 9:00 - 17:00';
+
 const printerImpact = 'tm-u220';
 const printerThermal = 'tm-m30iii';
 
@@ -18,6 +24,9 @@ int defaultReceiptWidth(String model) => model == printerThermal ? 48 : 33;
 class Settings {
   String shopName;
   String address; // multiple lines allowed
+
+  /// Printed at the bottom of the receipt, above the footer text.
+  String openingHours;
   String footer;
   String? printerUrl;
   String? printerName;
@@ -46,7 +55,8 @@ class Settings {
 
   Settings({
     this.shopName = 'Mijn Winkel',
-    this.address = '',
+    this.address = defaultShopAddress,
+    this.openingHours = defaultOpeningHours,
     this.footer = 'Bedankt voor uw bezoek!',
     this.printerUrl,
     this.printerName,
@@ -71,6 +81,7 @@ class Settings {
         'printerIp': printerIp,
         'receiptWidth': receiptWidth,
         'printerModel': printerModel,
+        'openingHours': openingHours,
         'nextReceiptNo': nextReceiptNo,
         'invoiceName': invoiceName,
         'invoiceAddress': invoiceAddress,
@@ -82,7 +93,15 @@ class Settings {
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
         shopName: (j['shopName'] ?? 'Mijn Winkel') as String,
-        address: (j['address'] ?? '') as String,
+        // Settings saved before opening hours existed get the shop's
+        // address and hours once; after that an emptied field stays empty.
+        address: !j.containsKey('openingHours') &&
+                ((j['address'] as String?) ?? '').trim().isEmpty
+            ? defaultShopAddress
+            : (j['address'] ?? '') as String,
+        openingHours: j.containsKey('openingHours')
+            ? (j['openingHours'] ?? '') as String
+            : defaultOpeningHours,
         footer: (j['footer'] ?? '') as String,
         printerUrl: j['printerUrl'] as String?,
         printerName: j['printerName'] as String?,
