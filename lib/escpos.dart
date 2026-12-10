@@ -151,14 +151,40 @@ class EscPosBuilder {
   }
 
   /// Prints [src] as a raster image (GS v 0) at the thermal printer's
-  /// full 203 dpi, so the logo keeps its proportions and detail. 80 mm
-  /// paper is 576 dots wide; the logo is capped at [maxDots].
-  void _raster(img.Image src, {int maxDots = 384}) {
-    var w = src.width.clamp(8, maxDots);
-    w = (w + 7) ~/ 8 * 8; // whole bytes per row
-    final h = (src.height * w / src.width).round().clamp(1, 1200);
-    final r = img.copyResize(src,
-        width: w, height: h, interpolation: img.Interpolation.average);
+  /// 203 dpi. A logo up to [maxDots] wide is printed pixel for pixel
+  /// (sharpest); a larger one is scaled down by area coverage, so edges
+  /// stay crisp. 80 mm paper is 576 dots wide.
+  void _raster(img.Image src, {int maxDots = 512}) {
+    final sw = src.width, sh = src.height;
+    // Ink first (anything clearly darker than white, so coloured parts of
+    // the logo like a yellow '&' print), then scale the ink mask.
+    final ink = List<bool>.filled(sw * sh, false);
+    for (var y = 0; y < sh; y++) {
+      for (var x = 0; x < sw; x++) {
+        final p = src.getPixel(x, y);
+        final lum = 0.299 * p.rNormalized +
+            0.587 * p.gNormalized +
+            0.114 * p.bNormalized;
+        ink[y * sw + x] = p.aNormalized > 0.5 && lum < 0.8;
+      }
+    }
+    final w0 = sw.clamp(1, maxDots);
+    final h = sw <= maxDots ? sh : (sh * w0 / sw).round().clamp(1, 1200);
+    bool dark(int x, int y) {
+      if (sw <= maxDots) return ink[y * sw + x];
+      final x0 = x * sw ~/ w0, x1 = ((x + 1) * sw ~/ w0).clamp(x0 + 1, sw);
+      final y0 = y * sh ~/ h, y1 = ((y + 1) * sh ~/ h).clamp(y0 + 1, sh);
+      var n = 0;
+      for (var yy = y0; yy < y1; yy++) {
+        for (var xx = x0; xx < x1; xx++) {
+          if (ink[yy * sw + xx]) n++;
+        }
+      }
+      return n * 2 >= (x1 - x0) * (y1 - y0);
+    }
+
+    final w = (w0 + 7) ~/ 8 * 8; // whole bytes per row
+    final left = (w - w0) ~/ 2;
     final bytesPerRow = w ~/ 8;
     _bytes.addAll([
       _gs, 0x76, 0x30, 0, //
@@ -168,11 +194,8 @@ class EscPosBuilder {
       for (var xb = 0; xb < bytesPerRow; xb++) {
         var b = 0;
         for (var bit = 0; bit < 8; bit++) {
-          final p = r.getPixel(xb * 8 + bit, y);
-          final lum = 0.299 * p.rNormalized +
-              0.587 * p.gNormalized +
-              0.114 * p.bNormalized;
-          if (p.aNormalized > 0.5 && lum < 0.8) b |= 0x80 >> bit;
+          final x = xb * 8 + bit - left;
+          if (x >= 0 && x < w0 && dark(x, y)) b |= 0x80 >> bit;
         }
         _bytes.add(b);
       }
@@ -325,6 +348,12 @@ List<int> buildEscPosReceipt({
         '${settings.paymentDays} dagen over te maken op '
         '${settings.iban.trim()} t.n.v. ${settings.invoiceName.trim()}, '
         'o.v.v. ${invoice.number}.');
+  }
+  if (settings.openingHours.trim().isNotEmpty) {
+    p.feed(1);
+    p.align(1);
+    p.text(settings.openingHours.trim());
+    p.align(0);
   }
   if (settings.footer.trim().isNotEmpty) {
     p.feed(1);

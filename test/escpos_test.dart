@@ -43,9 +43,21 @@ void main() {
     final bytes = (EscPosBuilder(48, thermal: true)..image(logo)).bytes;
     final i = String.fromCharCodes(bytes).indexOf('\x1Dv0');
     expect(i, greaterThan(0));
-    // 100 dots -> 104 (13 bytes per row), 52 rows, all black
-    expect(bytes.sublist(i + 3, i + 8), [0, 13, 0, 52, 0]);
-    expect(bytes.length, i + 8 + 13 * 52);
+    // printed pixel for pixel: 100 dots centred in 104 (13 bytes), 50 rows
+    expect(bytes.sublist(i + 3, i + 8), [0, 13, 0, 50, 0]);
+    expect(bytes.length, i + 8 + 13 * 50);
+    final row = bytes.sublist(i + 8, i + 8 + 13);
+    expect(row.first, 0x3F);
+    expect(row.last, 0xFC);
+    expect(row.sublist(1, 12).every((b) => b == 0xFF), isTrue);
+  });
+
+  test('thermal: a wide logo is scaled down to 512 dots', () {
+    final logo = img.Image(width: 1000, height: 100);
+    img.fill(logo, color: img.ColorRgb8(0, 0, 0));
+    final bytes = (EscPosBuilder(48, thermal: true)..image(logo)).bytes;
+    final i = String.fromCharCodes(bytes).indexOf('\x1Dv0');
+    expect(bytes.sublist(i + 3, i + 8), [0, 64, 0, 51, 0]);
     expect(bytes.sublist(i + 8).every((b) => b == 0xFF), isTrue);
   });
 
@@ -75,6 +87,23 @@ void main() {
     expect(Settings.fromJson(s.toJson()).thermalPrinter, isTrue);
     expect(Settings.fromJson({}).printerModel, printerImpact);
     expect(defaultReceiptWidth(printerThermal), 48);
+  });
+
+  test('address and opening hours: defaults once for old settings', () {
+    final old = Settings.fromJson({'address': '', 'footer': 'Bedankt'});
+    expect(old.address, defaultShopAddress);
+    expect(old.openingHours, defaultOpeningHours);
+    final emptied = Settings.fromJson({'address': '', 'openingHours': ''});
+    expect(emptied.address, '');
+    expect(emptied.openingHours, '');
+    final bytes = String.fromCharCodes(buildEscPosReceipt(
+      settings: Settings(),
+      lines: const [],
+      receiptNo: 1,
+      time: DateTime(2026, 12, 10),
+    ));
+    expect(bytes, contains('Oosteinde 7'));
+    expect(bytes, contains('di t/m vr 10:00 - 17:00'));
   });
 
   test('staff discount on receipt and VAT over discounted amount', () {
