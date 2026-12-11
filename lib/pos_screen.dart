@@ -15,6 +15,7 @@ import 'invoice_api.dart';
 import 'models.dart';
 import 'numpad.dart';
 import 'onscreen_keyboard.dart';
+import 'pause_screen.dart';
 import 'plu_export.dart';
 import 'plu_import.dart';
 import 'product_store.dart';
@@ -101,6 +102,15 @@ class _PosScreenState extends State<PosScreen> {
   Timer? _dayTimer;
   int todayTotal = 0;
 
+  /// Na zoveel tijd zonder tik, toets of scan (met producten in de kassa)
+  /// vraagt de kassa of de klant al is afgerekend.
+  static const _idleLimit = Duration(seconds: 30);
+  Timer? _idleTimer;
+  bool _pauseOpen = false;
+
+  /// Scans while the pause screen is open (they are refused).
+  final _pauseScans = ValueNotifier<int>(0);
+
   /// Day that [todayTotal] belongs to; the total starts again at 0 when the
   /// date changes, also when the app stays open overnight.
   DateTime _totalDay = DateTime.now();
@@ -161,9 +171,13 @@ class _PosScreenState extends State<PosScreen> {
     super.initState();
     scanner = BarcodeListener(
       onScan: _onScan,
-      // Ignore scans while a dialog is open.
-      isActive: () => mounted && (ModalRoute.of(context)?.isCurrent ?? true),
+      // Ignore scans while a dialog is open; the pause screen refuses them
+      // with an error sound.
+      isActive: () =>
+          mounted &&
+          (_pauseOpen || (ModalRoute.of(context)?.isCurrent ?? true)),
     );
+    HardwareKeyboard.instance.addHandler(_keyActivity);
     initSounds();
     _soundOk = soundsReady();
     // Safari zet het geluid soms weer uit (bijv. na het vergrendelen van de
@@ -245,15 +259,77 @@ class _PosScreenState extends State<PosScreen> {
     _soundTimer?.cancel();
     _labelTimer?.cancel();
     _dayTimer?.cancel();
+    _idleTimer?.cancel();
+    _pauseScans.dispose();
+    HardwareKeyboard.instance.removeHandler(_keyActivity);
     scanner.dispose();
     input.dispose();
     inputFocus.dispose();
     super.dispose();
   }
 
+  // ------------------------------------------------------- forgotten checkout
+
+  bool _keyActivity(KeyEvent e) {
+    if (e is KeyDownEvent) _noteActivity();
+    return false; // only watching, the key still goes through
+  }
+
+  /// Restarts the 30 seconds; only runs while there are products in the
+  /// cart.
+  void _noteActivity() {
+    _idleTimer?.cancel();
+    if (_pauseOpen || cart.isEmpty) return;
+    _idleTimer = Timer(_idleLimit, _onIdle);
+  }
+
+  void _onIdle() {
+    if (!mounted || _pauseOpen || cart.isEmpty) return;
+    // Staff is busy in a dialog (weighing, invoice, ...): wait.
+    if (_booking || !(ModalRoute.of(context)?.isCurrent ?? true)) {
+      _noteActivity();
+      return;
+    }
+    _showPauseScreen();
+  }
+
+  Future<void> _showPauseScreen() async {
+    _pauseOpen = true;
+    final lines = withDeposit(cart);
+    final count = lines.fold<int>(0, (n, l) => n + l.quantity);
+    final choice = await showGeneralDialog<String>(
+      context: context,
+      barrierDismissible: false,
+      barrierColor: Colors.black54,
+      pageBuilder: (_, __, ___) => PauseScreen(
+        totalText: euro(total),
+        itemCount: count,
+        lastItem: cart.isEmpty ? '' : cart.last.product.displayName,
+        scans: _pauseScans,
+      ),
+    );
+    _pauseOpen = false;
+    if (!mounted) return;
+    if (choice == pauseBon) {
+      await _checkout(printBon: true);
+    } else if (choice == pauseGeenBon) {
+      await _checkout(printBon: false);
+    } else {
+      _noteActivity();
+      inputFocus.requestFocus();
+    }
+  }
+
   // ---------------------------------------------------------------- scanning
 
   void _onScan(String code) {
+    if (_pauseOpen) {
+      // Eerst kiezen of de vorige klant is afgerekend.
+      playError();
+      _pauseScans.value++;
+      return;
+    }
+    _noteActivity();
     _lastScanAt = DateTime.now();
     input.clear();
     setState(() => results = []);
@@ -431,6 +507,7 @@ class _PosScreenState extends State<PosScreen> {
         }
       });
     }
+    _noteActivity();
     inputFocus.requestFocus();
   }
 
@@ -2284,7 +2361,10 @@ class _PosScreenState extends State<PosScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Listener(
-      onPointerDown: (_) => _unlockSound(),
+      onPointerDown: (_) {
+        _unlockSound();
+        _noteActivity();
+      },
       child: Scaffold(
       appBar: AppBar(
         toolbarHeight: 64,
