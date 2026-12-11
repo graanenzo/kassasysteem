@@ -162,19 +162,40 @@ List<Map<String, dynamic>> invoiceProgramLines(
   ];
 }
 
-/// Puts the sale in the "To do" of the invoice program for [customer]. The
+/// A customer who is not yet in the invoice program; created there together
+/// with the invoice.
+class NewInvoiceCustomer {
+  final String name;
+  final String address;
+  final String town;
+  final String email;
+  const NewInvoiceCustomer(
+      {required this.name, this.address = '', this.town = '', this.email = ''});
+}
+
+/// Puts the sale in the "To do" of the invoice program for [customer], or
+/// for [newCustomer], who is then added to the invoice program first. The
 /// invoice gets its number there, when it is made.
 Future<void> sendToInvoiceProgram({
-  required InvoiceCustomer customer,
+  InvoiceCustomer? customer,
+  NewInvoiceCustomer? newCustomer,
   required List<CartLine> lines,
   required int discountPercent,
   required int receiptNo,
   String note = '',
 }) async {
+  assert((customer == null) != (newCustomer == null));
   final t = saleTotals(lines, discountPercent: discountPercent);
   await _rpc('kassa_factuur_klaarzetten', {
     'p': {
-      'customer_id': customer.id,
+      if (customer != null) 'customer_id': customer.id,
+      if (newCustomer != null)
+        'nieuwe_klant': {
+          'naam': newCustomer.name,
+          'adres': newCustomer.address,
+          'plaats': newCustomer.town,
+          'email': newCustomer.email,
+        },
       'kassa': kIsWeb ? 'iPad (web)' : 'laptop',
       'bonnummer': receiptNo,
       'note': note,

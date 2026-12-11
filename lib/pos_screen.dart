@@ -1342,6 +1342,9 @@ class _PosScreenState extends State<PosScreen> {
       }
       notes = [for (final r in results) r.receiptLine];
     }
+    if (programCustomer != null) {
+      notes = [...notes, 'Op rekening: $programCustomer\nFactuur volgt, niet betaald'];
+    }
     final now = DateTime.now();
     final no = settings.nextReceiptNo;
     settings.nextReceiptNo++;
@@ -1472,7 +1475,7 @@ class _PosScreenState extends State<PosScreen> {
             child: const ListTile(
               leading: Icon(Icons.send),
               title: Text('Op rekening: naar factuurprogramma'),
-              subtitle: Text('Bestaande klant; de factuur komt in To do'),
+              subtitle: Text('Bestaande of nieuwe klant; de factuur komt in To do'),
             ),
           ),
         ],
@@ -1617,7 +1620,8 @@ class _PosScreenState extends State<PosScreen> {
     );
     if (info == null) {
       if (toProgram) {
-        await _programCheckout();
+        await _programCheckout(
+            prefillName: name.text, prefillAddress: address.text);
       } else {
         inputFocus.requestFocus();
       }
@@ -1626,9 +1630,12 @@ class _PosScreenState extends State<PosScreen> {
     await _checkout(printBon: true, invoice: info);
   }
 
-  /// Sends the sale to the "To do" of the invoice program for an existing
-  /// customer. The invoice gets its number there; nothing is printed here.
-  Future<void> _programCheckout() async {
+  /// Sends the sale to the "To do" of the invoice program, for an existing
+  /// customer or for a new one (who is then added to the invoice program).
+  /// The invoice gets its number there; optionally a receipt is printed for
+  /// the customer.
+  Future<void> _programCheckout(
+      {String prefillName = '', String prefillAddress = ''}) async {
     if (cart.isEmpty) return;
     final messenger = ScaffoldMessenger.of(context);
     if (_voucherValue > 0) {
@@ -1649,11 +1656,28 @@ class _PosScreenState extends State<PosScreen> {
     }
     if (!mounted) return;
     final search = TextEditingController();
+    final name = TextEditingController(text: prefillName.trim());
+    // Adres uit de bonfactuur: eerste regel straat, de rest postcode/plaats.
+    final addrLines = prefillAddress.trim().split('\n');
+    final address = TextEditingController(text: addrLines.first.trim());
+    final town = TextEditingController(
+        text: addrLines.skip(1).join(' ').trim());
+    final email = TextEditingController();
+    // Staat de ingevulde naam al in het factuurprogramma, kies die klant dan.
     InvoiceCustomer? chosen;
-    var showKeys = true;
+    for (final c in customers) {
+      if (prefillName.trim().isNotEmpty &&
+          c.name.trim().toLowerCase() == prefillName.trim().toLowerCase()) {
+        chosen = c;
+        search.text = c.name;
+      }
+    }
+    var newCustomer = prefillName.trim().isNotEmpty && chosen == null;
+    TextEditingController? keys = newCustomer ? name : search;
+    var printBon = false;
     var busy = false;
     String? error;
-    final sent = await showDialog<InvoiceCustomer>(
+    final sent = await showDialog<String>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
@@ -1663,21 +1687,37 @@ class _PosScreenState extends State<PosScreen> {
             : customers
                 .where((c) => '${c.name} ${c.town}'.toLowerCase().contains(q))
                 .toList();
+        final ready = newCustomer ? name.text.trim().isNotEmpty : chosen != null;
+        final who = newCustomer ? name.text.trim() : chosen?.name ?? '';
+
+        void startNew() => setD(() {
+              newCustomer = true;
+              error = null;
+              if (name.text.trim().isEmpty) name.text = search.text.trim();
+              keys = name;
+            });
+
         Future<void> send() async {
-          final c = chosen;
-          if (c == null) return;
+          if (!ready) return;
           setD(() {
             busy = true;
             error = null;
           });
           try {
             await sendToInvoiceProgram(
-              customer: c,
+              customer: newCustomer ? null : chosen,
+              newCustomer: newCustomer
+                  ? NewInvoiceCustomer(
+                      name: name.text.trim(),
+                      address: address.text.trim(),
+                      town: town.text.trim(),
+                      email: email.text.trim())
+                  : null,
               lines: withDeposit(cart),
               discountPercent: _discountPercent,
               receiptNo: settings.nextReceiptNo,
             );
-            if (ctx.mounted) Navigator.pop(ctx, c);
+            if (ctx.mounted) Navigator.pop(ctx, who);
           } catch (e) {
             setD(() {
               busy = false;
@@ -1686,43 +1726,108 @@ class _PosScreenState extends State<PosScreen> {
           }
         }
 
-        return AlertDialog(
-          title: Text('Naar factuurprogramma (${euro(total)})'),
-          content: SizedBox(
-            width: showKeys ? 640 : 460,
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              TextField(
-                controller: search,
-                autofocus: true,
-                keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
-                onChanged: (_) => setD(() {}),
-                onTap: () => setD(() => showKeys = true),
-                decoration: const InputDecoration(
-                    labelText: 'Zoek klant',
-                    prefixIcon: Icon(Icons.search)),
+        Widget field(TextEditingController c, String label, {String? hint}) =>
+            TextField(
+              controller: c,
+              keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
+              onChanged: (_) => setD(() {}),
+              onTap: () => setD(() => keys = c),
+              decoration: InputDecoration(labelText: label, hintText: hint),
+            );
+
+        final pick = <Widget>[
+          TextField(
+            controller: search,
+            autofocus: true,
+            keyboardType: TextInputType.none, // ingebouwd toetsenbord, niet dat van de iPad
+            onChanged: (_) => setD(() {}),
+            onTap: () => setD(() => keys = search),
+            decoration: const InputDecoration(
+                labelText: 'Zoek klant', prefixIcon: Icon(Icons.search)),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            height: 220,
+            child: list.isEmpty
+                ? Center(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const Text('Geen klant gevonden.'),
+                    const SizedBox(height: 8),
+                    FilledButton.tonalIcon(
+                      onPressed: busy ? null : startNew,
+                      icon: const Icon(Icons.person_add),
+                      label: Text(q.isEmpty
+                          ? 'Nieuwe klant toevoegen'
+                          : 'Nieuwe klant "${search.text.trim()}"'),
+                    ),
+                  ]))
+                : ListView.builder(
+                    itemCount: list.length,
+                    itemBuilder: (_, i) {
+                      final c = list[i];
+                      return ListTile(
+                        dense: true,
+                        selected: chosen?.id == c.id,
+                        selectedTileColor:
+                            Theme.of(ctx).colorScheme.primaryContainer,
+                        title: Text(c.name),
+                        subtitle: c.town.isEmpty ? null : Text(c.town),
+                        onTap: () => setD(() => chosen = c),
+                      );
+                    },
+                  ),
+          ),
+          if (list.isNotEmpty)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: busy ? null : startNew,
+                icon: const Icon(Icons.person_add, size: 18),
+                label: const Text('Klant staat er niet tussen? Nieuwe klant'),
               ),
-              const SizedBox(height: 8),
-              SizedBox(
-                height: 240,
-                child: list.isEmpty
-                    ? const Center(
-                        child: Text('Geen klant gevonden. Nieuwe klanten '
-                            'voeg je toe in het factuurprogramma.'))
-                    : ListView.builder(
-                        itemCount: list.length,
-                        itemBuilder: (_, i) {
-                          final c = list[i];
-                          return ListTile(
-                            dense: true,
-                            selected: chosen?.id == c.id,
-                            selectedTileColor:
-                                Theme.of(ctx).colorScheme.primaryContainer,
-                            title: Text(c.name),
-                            subtitle: c.town.isEmpty ? null : Text(c.town),
-                            onTap: () => setD(() => chosen = c),
-                          );
-                        },
-                      ),
+            ),
+        ];
+
+        final create = <Widget>[
+          field(name, 'Naam klant / bedrijf *'),
+          field(address, 'Straat en nummer'),
+          field(town, 'Postcode en plaats'),
+          field(email, 'E-mail (optioneel)'),
+          const SizedBox(height: 4),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: busy
+                  ? null
+                  : () => setD(() {
+                        newCustomer = false;
+                        error = null;
+                        keys = search;
+                      }),
+              icon: const Icon(Icons.arrow_back, size: 18),
+              label: const Text('Toch een bestaande klant kiezen'),
+            ),
+          ),
+          Text('De klant wordt ook in het factuurprogramma gezet.',
+              style: Theme.of(ctx).textTheme.bodySmall),
+        ];
+
+        return AlertDialog(
+          scrollable: true,
+          title: Text(newCustomer
+              ? 'Nieuwe klant, naar factuurprogramma (${euro(total)})'
+              : 'Naar factuurprogramma (${euro(total)})'),
+          content: SizedBox(
+            width: keys != null ? 640 : 460,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ...(newCustomer ? create : pick),
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: printBon,
+                onChanged: busy ? null : (v) => setD(() => printBon = v ?? false),
+                title: const Text('Bon printen voor de klant'),
+                subtitle: const Text('Met "Op rekening, factuur volgt" erop'),
               ),
               if (error != null)
                 Padding(
@@ -1730,15 +1835,27 @@ class _PosScreenState extends State<PosScreen> {
                   child: Text(error!,
                       style: TextStyle(color: Colors.red.shade700)),
                 ),
-              if (showKeys)
+              if (keys != null)
                 OnScreenKeyboard(
-                  controller: search,
+                  key: ValueKey(keys),
+                  autoCapitalize: keys != search && keys != email,
+                  controller: keys!,
                   onChanged: () => setD(() {}),
                   onEnter: () => setD(() {
-                    if (list.length == 1) chosen = list.first;
-                    showKeys = false;
+                    if (!newCustomer) {
+                      if (list.length == 1) chosen = list.first;
+                      keys = null;
+                    } else {
+                      keys = keys == name
+                          ? address
+                          : keys == address
+                              ? town
+                              : keys == town
+                                  ? email
+                                  : null;
+                    }
                   }),
-                  onClose: () => setD(() => showKeys = false),
+                  onClose: () => setD(() => keys = null),
                 ),
             ]),
           ),
@@ -1747,16 +1864,18 @@ class _PosScreenState extends State<PosScreen> {
                 onPressed: busy ? null : () => Navigator.pop(ctx),
                 child: const Text('Annuleren')),
             FilledButton.icon(
-              onPressed: busy || chosen == null ? null : send,
+              onPressed: busy || !ready ? null : send,
               icon: busy
                   ? const SizedBox(
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(Icons.send),
-              label: Text(chosen == null
-                  ? 'Kies een klant'
-                  : 'Versturen naar ${chosen!.name}'),
+                  : Icon(printBon ? Icons.print : Icons.send),
+              label: Text(!ready
+                  ? (newCustomer ? 'Vul een naam in' : 'Kies een klant')
+                  : printBon
+                      ? 'Versturen + bon voor $who'
+                      : 'Versturen naar $who'),
             ),
           ],
         );
@@ -1766,9 +1885,9 @@ class _PosScreenState extends State<PosScreen> {
       inputFocus.requestFocus();
       return;
     }
-    await _checkout(printBon: false, programCustomer: sent.name);
+    await _checkout(printBon: printBon, programCustomer: sent);
     messenger.showSnackBar(SnackBar(
-        content: Text('Staat in To do van het factuurprogramma: ${sent.name}')));
+        content: Text('Staat in To do van het factuurprogramma: $sent')));
   }
 
   /// Puts the last paid sale back in the cart so it can be corrected and
