@@ -15,6 +15,7 @@ class PauseScreen extends StatefulWidget {
   final String totalText;
   final int itemCount;
   final String lastItem;
+  final int seconds;
 
   /// Counts scans while this screen is open; each one shows a warning.
   final ValueNotifier<int> scans;
@@ -24,6 +25,7 @@ class PauseScreen extends StatefulWidget {
     required this.totalText,
     required this.itemCount,
     required this.lastItem,
+    this.seconds = 20,
     required this.scans,
   });
 
@@ -62,7 +64,7 @@ class _PauseScreenState extends State<PauseScreen> {
                   style: theme.textTheme.titleLarge,
                 ),
                 const SizedBox(height: 4),
-                Text('Al 30 seconden niets gescand.',
+                Text('Al ${widget.seconds} seconden niets gescand.',
                     style: theme.textTheme.bodyLarge),
                 ValueListenableBuilder<int>(
                   valueListenable: widget.scans,

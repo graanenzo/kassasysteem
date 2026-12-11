@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:kassasysteem/pause_screen.dart';
+import 'package:kassasysteem/settings.dart';
 
 void main() {
   Future<String?> open(WidgetTester tester, ValueNotifier<int> scans,
@@ -66,4 +67,12 @@ void main() {
       expect(await open(tester, ValueNotifier(0), tap: button), value);
     });
   }
+
+  test('pauzescherm standaard na 20 seconden, instelling blijft bewaard', () {
+    expect(Settings.fromJson({}).pauseSeconds, 20);
+    final s = Settings()..pauseSeconds = 45;
+    expect(Settings.fromJson(s.toJson()).pauseSeconds, 45);
+    expect(Settings.fromJson((Settings()..pauseSeconds = 0).toJson())
+        .pauseSeconds, 0);
+  });
 }
