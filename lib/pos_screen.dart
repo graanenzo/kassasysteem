@@ -102,9 +102,8 @@ class _PosScreenState extends State<PosScreen> {
   Timer? _dayTimer;
   int todayTotal = 0;
 
-  /// Na zoveel tijd zonder tik, toets of scan (met producten in de kassa)
-  /// vraagt de kassa of de klant al is afgerekend.
-  static const _idleLimit = Duration(seconds: 30);
+  /// Na settings.pauseSeconds zonder tik, toets of scan (met producten in
+  /// de kassa) vraagt de kassa of de klant al is afgerekend.
   Timer? _idleTimer;
   bool _pauseOpen = false;
 
@@ -279,12 +278,14 @@ class _PosScreenState extends State<PosScreen> {
   /// cart.
   void _noteActivity() {
     _idleTimer?.cancel();
-    if (_pauseOpen || cart.isEmpty) return;
-    _idleTimer = Timer(_idleLimit, _onIdle);
+    if (_pauseOpen || cart.isEmpty || settings.pauseSeconds <= 0) return;
+    _idleTimer = Timer(Duration(seconds: settings.pauseSeconds), _onIdle);
   }
 
   void _onIdle() {
-    if (!mounted || _pauseOpen || cart.isEmpty) return;
+    if (!mounted || _pauseOpen || cart.isEmpty || settings.pauseSeconds <= 0) {
+      return;
+    }
     // Staff is busy in a dialog (weighing, invoice, ...): wait.
     if (_booking || !(ModalRoute.of(context)?.isCurrent ?? true)) {
       _noteActivity();
@@ -305,6 +306,7 @@ class _PosScreenState extends State<PosScreen> {
         totalText: euro(total),
         itemCount: count,
         lastItem: cart.isEmpty ? '' : cart.last.product.displayName,
+        seconds: settings.pauseSeconds,
         scans: _pauseScans,
       ),
     );
@@ -2094,6 +2096,8 @@ class _PosScreenState extends State<PosScreen> {
         TextEditingController(text: settings.paymentDays.toString());
     final width =
         TextEditingController(text: settings.receiptWidth.toString());
+    final pauseSecs =
+        TextEditingController(text: settings.pauseSeconds.toString());
     String testStatus = '';
     var printerModel = settings.printerModel;
     var hasLogo = await readBytes('logo.png') != null;
@@ -2167,6 +2171,19 @@ class _PosScreenState extends State<PosScreen> {
                         decoration: const InputDecoration(
                             labelText: 'Betalen binnen (dagen)'))),
               ]),
+              const SizedBox(height: 16),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Vergeten af te rekenen',
+                    style: Theme.of(ctx).textTheme.titleSmall),
+              ),
+              TextField(
+                  controller: pauseSecs,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                      labelText: 'Pauzescherm na (seconden)',
+                      helperText: 'Zonder scan of tik, met producten in de '
+                          'kassa. 0 = uit.')),
               const SizedBox(height: 16),
               Align(
                 alignment: Alignment.centerLeft,
@@ -2350,8 +2367,12 @@ class _PosScreenState extends State<PosScreen> {
       ..vatNumber = invVat.text.trim()
       ..kvkNumber = invKvk.text.trim()
       ..iban = invIban.text.trim()
-      ..paymentDays = int.tryParse(invDays.text.trim()) ?? 7;
+      ..paymentDays = int.tryParse(invDays.text.trim()) ?? 7
+      ..pauseSeconds = (int.tryParse(pauseSecs.text.trim()) ??
+              defaultPauseSeconds)
+          .clamp(0, 3600);
     await settings.save();
+    _noteActivity();
     inputFocus.requestFocus();
   }
 

@@ -15,6 +15,9 @@ const defaultShopAddress = 'Oosteinde 7\n2969 AS Oud-Alblas';
 const defaultOpeningHours =
     'Openingstijden\ndi t/m vr 10:00 - 17:00\nza 9:00 - 17:00';
 
+/// Standaard wachttijd voor het pauzescherm (vergeten af te rekenen).
+const defaultPauseSeconds = 20;
+
 const printerImpact = 'tm-u220';
 const printerThermal = 'tm-m30iii';
 
@@ -53,6 +56,10 @@ class Settings {
   String iban;
   int paymentDays;
 
+  /// Seconds without activity (with products in the cart) before the till
+  /// asks whether the customer has paid. 0 = off.
+  int pauseSeconds;
+
   Settings({
     this.shopName = 'Mijn Winkel',
     this.address = defaultShopAddress,
@@ -70,6 +77,7 @@ class Settings {
     this.kvkNumber = '69843090',
     this.iban = 'NL83RABO0324067704',
     this.paymentDays = 7,
+    this.pauseSeconds = defaultPauseSeconds,
   });
 
   Map<String, dynamic> toJson() => {
@@ -89,6 +97,7 @@ class Settings {
         'kvkNumber': kvkNumber,
         'iban': iban,
         'paymentDays': paymentDays,
+        'pauseSeconds': pauseSeconds,
       };
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
@@ -118,6 +127,7 @@ class Settings {
         kvkNumber: (j['kvkNumber'] ?? '69843090') as String,
         iban: (j['iban'] ?? 'NL83RABO0324067704') as String,
         paymentDays: (j['paymentDays'] ?? 7) as int,
+        pauseSeconds: (j['pauseSeconds'] ?? defaultPauseSeconds) as int,
       );
 
   static Future<Settings> load() async {
