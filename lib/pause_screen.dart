@@ -140,8 +140,10 @@ class _PauseScreenState extends State<PauseScreen> {
       required String subtitle,
       required String value,
       required bool filled}) {
-    final child = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 20, horizontal: 8),
+    final child = FittedBox(
+      fit: BoxFit.scaleDown,
+      child: SizedBox(
+      width: 240,
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         Icon(icon, size: 44),
         const SizedBox(height: 8),
@@ -151,11 +153,11 @@ class _PauseScreenState extends State<PauseScreen> {
         Text(subtitle,
             textAlign: TextAlign.center, style: const TextStyle(fontSize: 16)),
       ]),
-    );
+    ));
     void tap() => Navigator.of(context).pop(value);
     return SizedBox(
       width: 280,
-      height: 200,
+      height: 220,
       child: filled
           ? FilledButton(onPressed: tap, child: child)
           : OutlinedButton(
