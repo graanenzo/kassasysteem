@@ -245,6 +245,6 @@ void main() {
     expect(out, contains('Midden\n'));
     expect(out, isNot(contains(' Midden')));
     expect(out, contains('        Totaal${' ' * 22}3,40\n'));
-    expect(out, isNot(contains('\x1DW')); // no GS W when margin is used
+    expect(out, isNot(contains('\x1DW'))); // no GS W when margin is used
   });
 }
