@@ -24,22 +24,31 @@ class EscPosBuilder {
   /// Thermal printer (TM-m30III): raster logo at full resolution and text
   /// in code page PC858, which has the euro sign and accented letters.
   final bool thermal;
+
+  /// Spaces printed in front of every left-aligned line. The printer
+  /// prints on the full 80 mm area, centred on the paper, so on narrower
+  /// paper both sides stick out: a margin of 8 with 32 characters per
+  /// line brings the text back onto 58 mm paper.
+  final int margin;
   final _bytes = <int>[];
+  int _align = 0;
 
   /// Width of the print area in dots (thermal only). Font A is 12 dots per
   /// character, so 32 characters = 384 dots = 58 mm paper and 48 characters
   /// = 576 dots = 80 mm paper.
   int get printDots => (width * 12).clamp(96, 576);
 
-  EscPosBuilder(this.width, {this.thermal = false}) {
+  EscPosBuilder(this.width, {this.thermal = false, this.margin = 0}) {
     _bytes.addAll([_esc, 0x40]); // initialize
     if (thermal) {
       _bytes.addAll([_esc, 0x74, 19]); // code page PC858
-      // Fix the print area ourselves, so text and logo fit the paper even
-      // when the printer's own paper width setting does not match:
-      // GS L = left margin 0, GS W = print area width.
-      final d = printDots;
-      _bytes.addAll([_gs, 0x4C, 0, 0, _gs, 0x57, d & 0xFF, d >> 8]);
+      if (margin == 0) {
+        // Fix the print area ourselves, so text and logo fit the paper even
+        // when the printer's own paper width setting does not match:
+        // GS L = left margin 0, GS W = print area width.
+        final d = printDots;
+        _bytes.addAll([_gs, 0x4C, 0, 0, _gs, 0x57, d & 0xFF, d >> 8]);
+      }
     }
   }
 
@@ -102,13 +111,18 @@ class EscPosBuilder {
   void _write(String s) =>
       _bytes.addAll(thermal ? pc858(s) : ascii(s).codeUnits);
 
-  void align(int a) => _bytes.addAll([_esc, 0x61, a]); // 0 left, 1 center
+  void align(int a) {
+    _align = a;
+    _bytes.addAll([_esc, 0x61, a]); // 0 left, 1 center
+  }
+
+  String get _indent => _align == 0 ? ' ' * margin : '';
   void bold(bool on) => _bytes.addAll([_esc, 0x45, on ? 1 : 0]);
   void doubleHeight(bool on) => _bytes.addAll([_esc, 0x21, on ? 0x10 : 0x00]);
 
   void text(String s) {
     for (final line in _wrap(s)) {
-      _write(line);
+      _write(_indent + line);
       _bytes.add(0x0A);
     }
   }
@@ -118,9 +132,9 @@ class EscPosBuilder {
     final lines = _wrap(left, space);
     for (var i = 0; i < lines.length; i++) {
       if (i == lines.length - 1) {
-        _write(lines[i].padRight(space + 1) + right);
+        _write(_indent + lines[i].padRight(space + 1) + right);
       } else {
-        _write(lines[i]);
+        _write(_indent + lines[i]);
       }
       _bytes.add(0x0A);
     }
@@ -261,7 +275,7 @@ List<int> buildEscPosReceipt({
   InvoiceInfo? invoice,
 }) {
   final p = EscPosBuilder(settings.receiptWidth,
-      thermal: settings.thermalPrinter);
+      thermal: settings.thermalPrinter, margin: settings.receiptMargin);
   final t = saleTotals(lines, discountPercent: discountPercent);
 
   p.align(1);
@@ -380,7 +394,7 @@ List<int> buildEscPosReceipt({
 
 List<int> buildEscPosTest(Settings settings, {img.Image? logo}) {
   final p = EscPosBuilder(settings.receiptWidth,
-      thermal: settings.thermalPrinter);
+      thermal: settings.thermalPrinter, margin: settings.receiptMargin);
   p.align(1);
   if (logo != null) p.image(logo);
   p.bold(true);

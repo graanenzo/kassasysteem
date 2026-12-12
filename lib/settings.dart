@@ -41,6 +41,9 @@ class Settings {
   /// Characters per line on the receipt printer.
   int receiptWidth;
 
+  /// Spaces in front of every left-aligned receipt line (see EscPosBuilder).
+  int receiptMargin;
+
   /// Receipt printer type: [printerImpact] (TM-U220, ASCII only, coarse
   /// logo) or [printerThermal] (TM-m30III: sharp logo, euro sign and
   /// accented letters).
@@ -69,6 +72,7 @@ class Settings {
     this.printerName,
     this.printerIp = defaultPrinterIp,
     this.receiptWidth = 33,
+    this.receiptMargin = 0,
     this.printerModel = printerImpact,
     this.nextReceiptNo = 1,
     this.invoiceName = 'Graan & Zo B.V.',
@@ -88,6 +92,7 @@ class Settings {
         'printerName': printerName,
         'printerIp': printerIp,
         'receiptWidth': receiptWidth,
+        'receiptMargin': receiptMargin,
         'printerModel': printerModel,
         'openingHours': openingHours,
         'nextReceiptNo': nextReceiptNo,
@@ -118,6 +123,7 @@ class Settings {
             ? j['printerIp'] as String
             : defaultPrinterIp,
         receiptWidth: (j['receiptWidth'] ?? 33) as int,
+        receiptMargin: (j['receiptMargin'] ?? 0) as int,
         printerModel: (j['printerModel'] ?? printerImpact) as String,
         nextReceiptNo: (j['nextReceiptNo'] ?? 1) as int,
         invoiceName: (j['invoiceName'] ?? 'Graan & Zo B.V.') as String,

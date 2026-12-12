@@ -231,4 +231,20 @@ void main() {
     }
     expect(bytes[i + 4] + bytes[i + 5] * 256, 384 ~/ 8); // bytes per row
   });
+
+  test('margin indents left-aligned lines only and skips the fixed print area',
+      () {
+    final p = EscPosBuilder(32, thermal: true, margin: 8)
+      ..text('Links')
+      ..align(1)
+      ..text('Midden')
+      ..align(0)
+      ..row('Totaal', '3,40');
+    final out = String.fromCharCodes(p.bytes);
+    expect(out, contains('        Links\n'));
+    expect(out, contains('Midden\n'));
+    expect(out, isNot(contains(' Midden')));
+    expect(out, contains('        Totaal${' ' * 22}3,40\n'));
+    expect(out, isNot(contains('\x1DW')); // no GS W when margin is used
+  });
 }

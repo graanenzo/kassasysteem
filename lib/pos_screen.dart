@@ -2096,6 +2096,8 @@ class _PosScreenState extends State<PosScreen> {
         TextEditingController(text: settings.paymentDays.toString());
     final width =
         TextEditingController(text: settings.receiptWidth.toString());
+    final margin =
+        TextEditingController(text: settings.receiptMargin.toString());
     final pauseSecs =
         TextEditingController(text: settings.pauseSeconds.toString());
     String testStatus = '';
@@ -2239,6 +2241,16 @@ class _PosScreenState extends State<PosScreen> {
                         const InputDecoration(labelText: 'Tekens/regel'),
                   ),
                 ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: TextField(
+                    controller: margin,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                        labelText: 'Marge links',
+                        helperText: '58 mm: 32 tekens, marge 8'),
+                  ),
+                ),
               ]),
               const SizedBox(height: 8),
               Row(children: [
@@ -2248,6 +2260,7 @@ class _PosScreenState extends State<PosScreen> {
                       shopName: name.text.trim(),
                       receiptWidth: int.tryParse(width.text.trim()) ??
                           defaultReceiptWidth(printerModel),
+                      receiptMargin: int.tryParse(margin.text.trim()) ?? 0,
                       printerModel: printerModel,
                     );
                     setD(() => testStatus = 'Bezig...');
@@ -2361,6 +2374,7 @@ class _PosScreenState extends State<PosScreen> {
       ..printerIp = ip.text.trim()
       ..receiptWidth = int.tryParse(width.text.trim()) ??
           defaultReceiptWidth(printerModel)
+      ..receiptMargin = (int.tryParse(margin.text.trim()) ?? 0).clamp(0, 20)
       ..printerModel = printerModel
       ..invoiceName = invName.text.trim()
       ..invoiceAddress = invAddr.text.trim()
