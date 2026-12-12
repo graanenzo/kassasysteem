@@ -213,4 +213,22 @@ void main() {
     expect(r[1]['prijs'], 17.0);
     expect(p['totaal'], 5.83);
   });
+
+  test('thermal: print area is fixed to the receipt width (32 = 58 mm)', () {
+    final bytes = EscPosBuilder(32, thermal: true).bytes;
+    // GS L 0 0, GS W 384 (0x0180)
+    expect(bytes.sublist(bytes.length - 8),
+        [0x1D, 0x4C, 0, 0, 0x1D, 0x57, 0x80, 0x01]);
+  });
+
+  test('thermal: logo is scaled down to the print area', () {
+    final logo = img.Image(width: 500, height: 100);
+    img.fill(logo, color: img.ColorRgb8(0, 0, 0));
+    final bytes = (EscPosBuilder(32, thermal: true)..image(logo)).bytes;
+    var i = 0;
+    while (!(bytes[i] == 0x1D && bytes[i + 1] == 0x76 && bytes[i + 2] == 0x30)) {
+      i++;
+    }
+    expect(bytes[i + 4] + bytes[i + 5] * 256, 384 ~/ 8); // bytes per row
+  });
 }

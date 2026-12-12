@@ -26,9 +26,21 @@ class EscPosBuilder {
   final bool thermal;
   final _bytes = <int>[];
 
+  /// Width of the print area in dots (thermal only). Font A is 12 dots per
+  /// character, so 32 characters = 384 dots = 58 mm paper and 48 characters
+  /// = 576 dots = 80 mm paper.
+  int get printDots => (width * 12).clamp(96, 576);
+
   EscPosBuilder(this.width, {this.thermal = false}) {
     _bytes.addAll([_esc, 0x40]); // initialize
-    if (thermal) _bytes.addAll([_esc, 0x74, 19]); // code page PC858
+    if (thermal) {
+      _bytes.addAll([_esc, 0x74, 19]); // code page PC858
+      // Fix the print area ourselves, so text and logo fit the paper even
+      // when the printer's own paper width setting does not match:
+      // GS L = left margin 0, GS W = print area width.
+      final d = printDots;
+      _bytes.addAll([_gs, 0x4C, 0, 0, _gs, 0x57, d & 0xFF, d >> 8]);
+    }
   }
 
   /// Unicode -> PC858 for the characters that occur on receipts.
@@ -155,6 +167,7 @@ class EscPosBuilder {
   /// (sharpest); a larger one is scaled down by area coverage, so edges
   /// stay crisp. 80 mm paper is 576 dots wide.
   void _raster(img.Image src, {int maxDots = 512}) {
+    if (maxDots > printDots) maxDots = printDots; // never wider than paper
     final sw = src.width, sh = src.height;
     // Ink first (anything clearly darker than white, so coloured parts of
     // the logo like a yellow '&' print), then scale the ink mask.
