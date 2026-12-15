@@ -154,9 +154,11 @@ class _OnScreenKeyboardState extends State<OnScreenKeyboard> {
               }, flex: 3, action: true),
             ]),
             Row(children: [
-              _key('Sluiten', widget.onClose, flex: 4, action: true),
+              _key('Sluiten', widget.onClose, flex: 3, action: true),
               _key('Wissen', () => _set(''), flex: 3, action: true),
-              _key('spatie', () => _set('$t '), flex: 8),
+              _key('@', () => _type('@')),
+              _key('spatie', () => _set('$t '), flex: 5),
+              _key('.', () => _type('.')),
               Expanded(
                 flex: 5,
                 child: Padding(
