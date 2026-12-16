@@ -129,7 +129,7 @@ void main() {
       time: DateTime(2026, 11, 19, 12, 0),
       discountPercent: 10,
     ));
-    expect(text, contains('Personeelskorting 10%'));
+    expect(text, contains('Korting 10%'));
     expect(text, contains('-1,27'));
     expect(text, contains('11,38'));
 
