@@ -117,6 +117,18 @@ class _PosScreenState extends State<PosScreen> {
   bool loading = true;
   DateTime _lastScanAt = DateTime.fromMillisecondsSinceEpoch(0);
 
+  /// Open bread reservations, shown in red on the "Brood" button.
+  int _broodCount = 0;
+  Timer? _broodTimer;
+
+  /// Quietly: without key barcode or internet the last number stays.
+  Future<void> _checkBrood() async {
+    try {
+      final n = openCount(await BroodApi.list(), DateTime.now());
+      if (mounted) setState(() => _broodCount = n);
+    } catch (_) {}
+  }
+
   /// Discount on the whole sale in percent; back to 0 after each sale.
   int _discountPercent = 0;
 
@@ -204,6 +216,9 @@ class _PosScreenState extends State<PosScreen> {
     });
     SalesSync.send();
     _syncLabels(quiet: true);
+    _checkBrood();
+    _broodTimer =
+        Timer.periodic(const Duration(minutes: 5), (_) => _checkBrood());
     // New packagings in the sticker app show up during the day as well.
     _labelTimer = Timer.periodic(
         const Duration(minutes: 2), (_) => _syncLabels(quiet: true));
@@ -256,6 +271,7 @@ class _PosScreenState extends State<PosScreen> {
     _errorTimer?.cancel();
     _soundTimer?.cancel();
     _labelTimer?.cancel();
+    _broodTimer?.cancel();
     _dayTimer?.cancel();
     _idleTimer?.cancel();
     _pauseScans.dispose();
@@ -2414,10 +2430,15 @@ class _PosScreenState extends State<PosScreen> {
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2))),
           Center(
-              child: FilledButton.tonalIcon(
-                  onPressed: _openBrood,
-                  icon: const Icon(Icons.bakery_dining),
-                  label: const Text('Brood'))),
+              child: Badge(
+                  isLabelVisible: _broodCount > 0,
+                  backgroundColor: Colors.red,
+                  textColor: Colors.white,
+                  label: Text('$_broodCount'),
+                  child: FilledButton.tonalIcon(
+                      onPressed: _openBrood,
+                      icon: const Icon(Icons.bakery_dining),
+                      label: const Text('Brood')))),
           const SizedBox(width: 8),
           _manageMenu(),
           const SizedBox(width: 8),
@@ -2889,6 +2910,7 @@ class _PosScreenState extends State<PosScreen> {
     if (list != null && mounted) {
       await Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => BroodScreen(initial: list)));
+      _checkBrood(); // ticked off in the meantime
       _noteActivity();
     }
     inputFocus.requestFocus();

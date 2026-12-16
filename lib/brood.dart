@@ -80,6 +80,15 @@ DateTime? firstDay(List<DateTime?> days, DateTime now) {
   return days.isEmpty ? null : days.last;
 }
 
+/// Loaves still to be picked up today or later.
+int openCount(List<Reservation> list, DateTime now) {
+  final today = DateTime(now.year, now.month, now.day);
+  return list
+      .where((r) =>
+          !r.pickedUp && (r.date == null || !r.date!.isBefore(today)))
+      .fold(0, (sum, r) => sum + r.quantity);
+}
+
 class BroodApi {
   static Future<Map<String, dynamic>> _call(Map<String, dynamic> body) async {
     final key = await VoucherApi.storedKey();

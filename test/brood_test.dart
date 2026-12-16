@@ -22,6 +22,24 @@ void main() {
     expect(old.single.discountPercent, 10);
   });
 
+  test('melding telt alleen wat nog opgehaald moet worden', () {
+    Reservation r(int id, String date, {bool done = false}) =>
+        Reservation.fromJson({
+          'regel_id': id,
+          'ordernummer': '$id',
+          'aantal': 2,
+          'datum': date,
+          'afgehaald_op': done ? '2026-12-16T10:00:00Z' : null,
+        });
+    expect(
+        openCount([
+          r(1, '2026-12-16'),
+          r(2, '2026-12-18', done: true),
+          r(3, '2026-12-11'),
+        ], DateTime(2026, 12, 16, 15)),
+        2);
+  });
+
   test('eerste afhaaldag is vandaag of later', () {
     Reservation r(int id, String date) => Reservation.fromJson({
           'regel_id': id,
