@@ -105,7 +105,7 @@ Future<Uint8List> buildReceipt({
         divider(),
         if (t.discount > 0) ...[
           row('Subtotaal', money(t.subtotal)),
-          row('Personeelskorting ${t.discountPercent}%', money(-t.discount)),
+          row('Korting ${t.discountPercent}%', money(-t.discount)),
         ],
         if (invoice != null) ...[
           for (final r in (t.byRate.keys.toList()..sort()))

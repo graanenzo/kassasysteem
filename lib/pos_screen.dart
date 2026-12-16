@@ -8,6 +8,7 @@ import 'package:printing/printing.dart';
 
 import 'baktotaal_menu.dart';
 import 'barcode_listener.dart';
+import 'brood.dart';
 import 'escpos.dart';
 import 'held.dart';
 import 'help_dialog.dart';
@@ -116,9 +117,8 @@ class _PosScreenState extends State<PosScreen> {
   bool loading = true;
   DateTime _lastScanAt = DateTime.fromMillisecondsSinceEpoch(0);
 
-  /// Staff discount on the whole sale; switched off again after each sale.
-  static const staffDiscountPercent = 10;
-  bool _staffDiscount = false;
+  /// Discount on the whole sale in percent; back to 0 after each sale.
+  int _discountPercent = 0;
 
   /// Value of an old paper voucher (typed amount) in cents; 0 without.
   int _voucher = 0;
@@ -160,7 +160,6 @@ class _PosScreenState extends State<PosScreen> {
       _lastSale!.programCustomer == null &&
       cart.isEmpty;
 
-  int get _discountPercent => _staffDiscount ? staffDiscountPercent : 0;
   SaleTotals get totals =>
       saleTotals(withDeposit(cart), discountPercent: _discountPercent);
   int get total => totals.total;
@@ -775,7 +774,8 @@ class _PosScreenState extends State<PosScreen> {
 
   /// Runs a voucher request; asks for the key barcode when needed. Returns null when
   /// it failed (the cashier has then seen why).
-  Future<T?> _withVoucherKey<T>(Future<T> Function() action) async {
+  Future<T?> _withVoucherKey<T>(Future<T> Function() action,
+      {String what = 'Cadeaubon'}) async {
     // Reversals that are still waiting go first.
     await SalesSync.send();
     for (var attempt = 0; attempt < 2; attempt++) {
@@ -797,7 +797,7 @@ class _PosScreenState extends State<PosScreen> {
       } catch (e) {
         navigator.pop();
         playError();
-        _message('Cadeaubon: $e', error: true);
+        _message('$what: $e', error: true);
         return null;
       }
     }
@@ -826,7 +826,7 @@ class _PosScreenState extends State<PosScreen> {
       _message('Cadeaubon: $e', error: true);
       return false;
     }
-    _message('Dit apparaat mag nu cadeaubonnen gebruiken');
+    _message('Sleutelbarcode opgeslagen op dit apparaat');
     return true;
   }
 
@@ -1476,7 +1476,7 @@ class _PosScreenState extends State<PosScreen> {
           saleId: saleId);
       _showLastSale = true;
       cart.clear();
-      _staffDiscount = false;
+      _discountPercent = 0;
       _clearVouchers();
       todayTotal += sum;
     });
@@ -2004,7 +2004,7 @@ class _PosScreenState extends State<PosScreen> {
       cart
         ..clear()
         ..addAll(sale.lines.where((l) => !isDepositLine(l.product)));
-      _staffDiscount = sale.discountPercent > 0;
+      _discountPercent = sale.discountPercent;
       _voucher = sale.manualVoucherCents;
       _scanned = sale.scanned;
       if (_sameDay(sale.time, _totalDay)) {
@@ -2413,6 +2413,12 @@ class _PosScreenState extends State<PosScreen> {
                     width: 20,
                     height: 20,
                     child: CircularProgressIndicator(strokeWidth: 2))),
+          Center(
+              child: FilledButton.tonalIcon(
+                  onPressed: _openBrood,
+                  icon: const Icon(Icons.bakery_dining),
+                  label: const Text('Brood'))),
+          const SizedBox(width: 8),
           _manageMenu(),
           const SizedBox(width: 8),
         ],
@@ -2748,7 +2754,7 @@ class _PosScreenState extends State<PosScreen> {
             Text(euro(t.subtotal), style: small),
           ]),
           Row(children: [
-            Text('Personeelskorting ${t.discountPercent}%', style: small),
+            Text('Korting ${t.discountPercent}%', style: small),
             const Spacer(),
             Text(euro(-t.discount), style: small),
           ]),
@@ -2876,6 +2882,137 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
+  /// Opens the bread reservations from the webshop.
+  Future<void> _openBrood() async {
+    final list = await _withVoucherKey(BroodApi.list,
+        what: 'Broodreserveringen');
+    if (list != null && mounted) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => BroodScreen(initial: list)));
+      _noteActivity();
+    }
+    inputFocus.requestFocus();
+  }
+
+  /// Asks a discount percentage for the whole sale.
+  Future<void> _discountDialog() async {
+    final c = TextEditingController(
+        text: _discountPercent > 0 ? '$_discountPercent' : '');
+    final percent = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final v = int.tryParse(c.text.trim());
+        final valid = v != null && v >= 0 && v <= 100;
+        void ok() {
+          if (valid) Navigator.pop(ctx, v);
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Korting in procenten'),
+          content: SizedBox(
+            width: 320,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              Wrap(spacing: 8, runSpacing: 8, children: [
+                for (final q in const [5, 10, 15, 20, 50])
+                  FilledButton.tonal(
+                      onPressed: () => Navigator.pop(ctx, q),
+                      child: Text('$q%')),
+              ]),
+              TextField(
+                controller: c,
+                autofocus: true,
+                keyboardType: TextInputType.none, // cijfers hieronder
+                decoration: const InputDecoration(
+                    labelText: 'Ander percentage', suffixText: '%'),
+                onChanged: (_) => setD(() {}),
+                onSubmitted: (_) => ok(),
+              ),
+              const SizedBox(height: 8),
+              NumPad(
+                  controller: c,
+                  onChanged: () => setD(() {}),
+                  onEnter: ok,
+                  enterLabel: valid ? 'Korting $v%' : 'Vul 0 t/m 100 in'),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, 0),
+                child: const Text('Geen korting')),
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Annuleren')),
+          ],
+        );
+      }),
+    );
+    if (percent != null && mounted) {
+      setState(() => _discountPercent = percent);
+    }
+    inputFocus.requestFocus();
+  }
+
+  /// Asks an amount (and VAT rate) and puts it on the sale as "Toeslag".
+  Future<void> _surchargeDialog() async {
+    final c = TextEditingController();
+    var vat = 21;
+    final cents = await showDialog<int>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setD) {
+        final v = parseEuro(c.text);
+        final valid = v != null && v > 0 && v <= 100000;
+        void ok() {
+          if (valid) Navigator.pop(ctx, v);
+        }
+
+        return AlertDialog(
+          scrollable: true,
+          title: const Text('Toeslag'),
+          content: SizedBox(
+            width: 320,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(
+                controller: c,
+                autofocus: true,
+                keyboardType: TextInputType.none, // cijfers hieronder
+                decoration: const InputDecoration(
+                    labelText: 'Bedrag', prefixText: '€ '),
+                onChanged: (_) => setD(() {}),
+                onSubmitted: (_) => ok(),
+              ),
+              const SizedBox(height: 8),
+              SegmentedButton<int>(
+                segments: const [
+                  ButtonSegment(value: 9, label: Text('9% btw')),
+                  ButtonSegment(value: 21, label: Text('21% btw')),
+                ],
+                selected: {vat},
+                onSelectionChanged: (s) => setD(() => vat = s.first),
+              ),
+              const SizedBox(height: 8),
+              NumPad(
+                  controller: c,
+                  decimal: true,
+                  onChanged: () => setD(() {}),
+                  onEnter: ok,
+                  enterLabel: 'Toevoegen'),
+            ]),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Annuleren')),
+          ],
+        );
+      }),
+    );
+    if (cents != null && mounted) {
+      await _addProduct(surchargeProduct(cents, vatPercent: vat));
+    }
+    inputFocus.requestFocus();
+  }
+
   /// Puts the current customer on hold, or brings a held customer back.
   Future<void> _holdButton() async {
     if (_held.isEmpty) {
@@ -2908,7 +3045,7 @@ class _PosScreenState extends State<PosScreen> {
                 leading: const Icon(Icons.play_circle_outline),
                 title: Text('Klant van ${two(_held[i].time.hour)}:'
                     '${two(_held[i].time.minute)}  ·  '
-                    '${euro(saleTotals(withDeposit(_held[i].lines), discountPercent: _held[i].staffDiscount ? staffDiscountPercent : 0).total)}'),
+                    '${euro(saleTotals(withDeposit(_held[i].lines), discountPercent: _held[i].discountPercent).total)}'),
                 subtitle: Text(
                     _held[i]
                         .lines
@@ -2938,7 +3075,7 @@ class _PosScreenState extends State<PosScreen> {
           HeldSale(
               time: DateTime.now(),
               lines: List<CartLine>.of(cart),
-              staffDiscount: _staffDiscount,
+              discountPercent: _discountPercent,
               voucherCents: _voucher,
               scanned: _scanned),
       ];
@@ -2946,7 +3083,7 @@ class _PosScreenState extends State<PosScreen> {
       cart
         ..clear()
         ..addAll(resume?.lines ?? const []);
-      _staffDiscount = resume?.staffDiscount ?? false;
+      _discountPercent = resume?.discountPercent ?? 0;
       _voucher = resume?.voucherCents ?? 0;
       _scanned = resume?.scanned ?? [];
       _showLastSale = false;
@@ -3125,11 +3262,18 @@ class _PosScreenState extends State<PosScreen> {
         ]),
         const SizedBox(height: 8),
         Row(children: [
+          _action(Icons.redeem, 'Inpakken ${money(giftWrapCents)}',
+              () => _addProduct(giftWrapProduct())),
+          const SizedBox(width: 8),
+          _action(Icons.add_circle_outline, 'Toeslag', _surchargeDialog),
+        ]),
+        const SizedBox(height: 8),
+        Row(children: [
           _action(
-              _staffDiscount ? Icons.check_box : Icons.percent,
-              'Korting $staffDiscountPercent%${_staffDiscount ? ' aan' : ''}',
-              () => setState(() => _staffDiscount = !_staffDiscount),
-              active: _staffDiscount),
+              Icons.percent,
+              _discountPercent > 0 ? 'Korting $_discountPercent%' : 'Korting',
+              _discountDialog,
+              active: _discountPercent > 0),
           const SizedBox(width: 8),
           _action(
               Icons.delete_outline,
@@ -3138,7 +3282,7 @@ class _PosScreenState extends State<PosScreen> {
                   ? null
                   : () => setState(() {
                         cart.clear();
-                        _staffDiscount = false;
+                        _discountPercent = 0;
                         _clearVouchers();
                         _showLastSale = false;
                       })),

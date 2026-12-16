@@ -139,6 +139,9 @@ class VoucherException implements Exception {
 class VoucherKeyNeeded implements Exception {}
 
 class VoucherApi {
+  /// The key barcode kept on this device; throws [VoucherKeyNeeded] without.
+  static Future<String> storedKey() => _storedKey();
+
   static Future<String> _storedKey() async {
     try {
       final j = jsonDecode(await readText(_keyFile) ?? '{}') as Map;

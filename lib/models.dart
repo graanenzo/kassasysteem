@@ -180,6 +180,28 @@ List<CartLine> withDeposit(List<CartLine> cart) => [
       ]
     ];
 
+const giftWrapCents = 25;
+const _giftWrapName = 'Cadeauverpakking';
+const _surchargeName = 'Toeslag';
+
+Product giftWrapProduct() => const Product(
+    plu: 0,
+    name: _giftWrapName,
+    unit: SaleUnit.piece,
+    priceCents: giftWrapCents,
+    vatPercent: 21);
+
+/// A surcharge with an amount typed by the cashier.
+Product surchargeProduct(int cents, {int vatPercent = 21}) => Product(
+    plu: 0,
+    name: _surchargeName,
+    unit: SaleUnit.piece,
+    priceCents: cents,
+    vatPercent: vatPercent);
+
+bool isSurcharge(Product p) =>
+    p.plu == 0 && (p.name == _giftWrapName || p.name == _surchargeName);
+
 /// Totals of a sale, with an optional discount (percentage) on everything.
 class SaleTotals {
   /// Sum of all lines before discount, in cents.
@@ -212,10 +234,10 @@ class SaleTotals {
 /// so the VAT on the receipt is calculated over the discounted amounts.
 SaleTotals saleTotals(List<CartLine> lines, {int discountPercent = 0}) {
   final gross = <int, int>{};
-  // Sold gift vouchers and deposit get no discount.
+  // Gift vouchers, deposit and surcharges get no discount.
   final noDiscount = <int, int>{};
   for (final l in lines) {
-    if (isGiftVoucher(l.product) || _isAnyDeposit(l.product)) {
+    if (hasNoDiscount(l.product)) {
       noDiscount.update(l.product.vatPercent, (v) => v + l.totalCents,
           ifAbsent: () => l.totalCents);
     }
@@ -267,8 +289,9 @@ class InvoiceInfo {
   });
 }
 
-/// No discount on this line (gift voucher or deposit).
-bool hasNoDiscount(Product p) => isGiftVoucher(p) || _isAnyDeposit(p);
+/// No discount on this line (gift voucher, deposit or surcharge).
+bool hasNoDiscount(Product p) =>
+    isGiftVoucher(p) || _isAnyDeposit(p) || isSurcharge(p);
 
 /// Amount excluding VAT per rate, from [SaleTotals.byRate] (VAT included).
 Map<int, int> exVatByRate(SaleTotals t) {

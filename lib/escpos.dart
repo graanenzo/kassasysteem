@@ -332,7 +332,7 @@ List<int> buildEscPosReceipt({
   p.divider();
   if (t.discount > 0) {
     p.row('Subtotaal', money(t.subtotal));
-    p.row('Personeelskorting ${t.discountPercent}%', money(-t.discount));
+    p.row('Korting ${t.discountPercent}%', money(-t.discount));
   }
   if (invoice != null) {
     // A full invoice shows the amount excluding VAT and the VAT per rate.

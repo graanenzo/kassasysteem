@@ -13,7 +13,7 @@ const _file = 'held_sales.json';
 class HeldSale {
   final DateTime time;
   final List<CartLine> lines;
-  final bool staffDiscount;
+  final int discountPercent;
 
   /// Value of a handed-in gift voucher in cents.
   final int voucherCents;
@@ -24,14 +24,14 @@ class HeldSale {
   const HeldSale({
     required this.time,
     required this.lines,
-    this.staffDiscount = false,
+    this.discountPercent = 0,
     this.voucherCents = 0,
     this.scanned = const [],
   });
 
   Map<String, dynamic> toJson() => {
         'time': time.toIso8601String(),
-        'discount': staffDiscount,
+        'discount': discountPercent,
         'voucher': voucherCents,
         'scanned': [for (final v in scanned) v.toJson()],
         'lines': [
@@ -47,7 +47,10 @@ class HeldSale {
 
   factory HeldSale.fromJson(Map<String, dynamic> j) => HeldSale(
         time: DateTime.parse(j['time'] as String),
-        staffDiscount: j['discount'] == true,
+        // Older saves hold true/false (the fixed 10% staff discount).
+        discountPercent: j['discount'] == true
+            ? 10
+            : (j['discount'] is int ? j['discount'] as int : 0),
         voucherCents: (j['voucher'] ?? 0) as int,
         scanned: [
           for (final v in (j['scanned'] ?? []) as List)

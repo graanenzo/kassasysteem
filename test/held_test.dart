@@ -12,7 +12,7 @@ void main() {
         depositCents: 25);
     final held = HeldSale(
         time: DateTime(2026, 12, 8, 14, 13),
-        staffDiscount: true,
+        discountPercent: 15,
         voucherCents: 500,
         lines: [
           CartLine(product: juice, unitPriceCents: 159, quantity: 3),
@@ -21,7 +21,7 @@ void main() {
           CartLine(product: giftVoucherProduct(1000), unitPriceCents: 1000),
         ]);
     final back = decodeHeld(encodeHeld([held])).single;
-    expect(back.staffDiscount, isTrue);
+    expect(back.discountPercent, 15);
     expect(back.voucherCents, 500);
     expect(saleTotals(withDeposit(back.lines), discountPercent: 10).total,
         saleTotals(withDeposit(held.lines), discountPercent: 10).total);
