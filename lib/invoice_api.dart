@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 
 import 'models.dart';
 import 'receipt.dart' show lineDetail;
+import 'till_key.dart';
 
 const _supabaseUrl = 'https://gxlbqxdloucaisnxmpky.supabase.co';
 const _publishableKey = 'sb_publishable_1GtIrj9YZq1nuI206Fztfg_cod8_0e1';
@@ -64,11 +65,7 @@ Future<String> createInvoice({
     res = await http
         .post(
           Uri.parse('$_supabaseUrl/rest/v1/rpc/kassa_factuur_aanmaken'),
-          headers: {
-            'apikey': _publishableKey,
-            'Authorization': 'Bearer $_publishableKey',
-            'Content-Type': 'application/json',
-          },
+          headers: tillHeaders(_publishableKey, await readTillKey()),
           body: jsonEncode(body),
         )
         .timeout(const Duration(seconds: 15));
@@ -95,18 +92,13 @@ class InvoiceCustomer {
   const InvoiceCustomer(this.id, this.name, this.town);
 }
 
-Map<String, String> get _headers => {
-      'apikey': _publishableKey,
-      'Authorization': 'Bearer $_publishableKey',
-      'Content-Type': 'application/json',
-    };
-
 Future<http.Response> _rpc(String name, Object body) async {
   final http.Response res;
   try {
     res = await http
         .post(Uri.parse('$_supabaseUrl/rest/v1/rpc/$name'),
-            headers: _headers, body: jsonEncode(body))
+            headers: tillHeaders(_publishableKey, await readTillKey()),
+            body: jsonEncode(body))
         .timeout(const Duration(seconds: 15));
   } catch (_) {
     throw Exception('Geen verbinding met de database; probeer het opnieuw.');

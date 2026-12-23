@@ -13,6 +13,7 @@ import 'package:http/http.dart' as http;
 
 import 'models.dart';
 import 'storage.dart';
+import 'till_key.dart';
 
 const _supabaseUrl = 'https://gxlbqxdloucaisnxmpky.supabase.co';
 const _publishableKey = 'sb_publishable_1GtIrj9YZq1nuI206Fztfg_cod8_0e1';
@@ -137,11 +138,7 @@ class SalesSync {
       final res = await http
           .post(
             Uri.parse('$_supabaseUrl/rest/v1/rpc/$name'),
-            headers: {
-              'apikey': _publishableKey,
-              'Authorization': 'Bearer $_publishableKey',
-              'Content-Type': 'application/json',
-            },
+            headers: tillHeaders(_publishableKey, await readTillKey()),
             body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 15));

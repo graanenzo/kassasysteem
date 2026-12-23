@@ -9,10 +9,10 @@ import 'package:http/http.dart' as http;
 
 import 'models.dart';
 import 'storage.dart';
+import 'till_key.dart';
 
 const _url = 'https://gxlbqxdloucaisnxmpky.supabase.co';
 const _key = 'sb_publishable_1GtIrj9YZq1nuI206Fztfg_cod8_0e1';
-const _keyFile = 'voucher_key.json';
 
 /// The key barcode: 20 digits starting with 98.
 bool isKeyCode(String code) => RegExp(r'^98\d{18}$').hasMatch(code);
@@ -143,14 +143,9 @@ class VoucherApi {
   static Future<String> storedKey() => _storedKey();
 
   static Future<String> _storedKey() async {
-    try {
-      final j = jsonDecode(await readText(_keyFile) ?? '{}') as Map;
-      final key = j['key'] as String?;
-      if (key != null) return key;
-    } catch (_) {
-      // Unreadable: scan the key again.
-    }
-    throw VoucherKeyNeeded();
+    final key = await readTillKey();
+    if (key == null) throw VoucherKeyNeeded();
+    return key;
   }
 
   static Future<dynamic> _rpc(String name, Map<String, dynamic> body) async {
@@ -191,7 +186,7 @@ class VoucherApi {
     } on VoucherKeyNeeded {
       throw VoucherException('Deze sleutelbarcode is niet (meer) geldig');
     }
-    await writeText(_keyFile, jsonEncode({'key': key}));
+    await writeText(tillKeyFile, jsonEncode({'key': key}));
   }
 
   static Future<VoucherStatus> status(String code) async {

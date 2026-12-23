@@ -12,6 +12,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'models.dart';
+import 'till_key.dart';
 
 const _supabaseUrl = 'https://gxlbqxdloucaisnxmpky.supabase.co';
 // Publishable key: safe to ship in the app. It can only call the read-only
@@ -240,11 +241,7 @@ Future<int> addArticle({
   final res = await http
       .post(
         Uri.parse('$_supabaseUrl/rest/v1/rpc/kassa_artikel_toevoegen'),
-        headers: {
-          'apikey': _publishableKey,
-          'Authorization': 'Bearer $_publishableKey',
-          'Content-Type': 'application/json',
-        },
+        headers: tillHeaders(_publishableKey, await readTillKey()),
         body: jsonEncode({
           'p': {
             'naam': name,
